@@ -272,32 +272,32 @@ Fronts:
     login-front:
       enabled: true
       port: 5000
-      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-b36df10" }
+      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-6ee42b2" }
     project-front:
       enabled: true
       port: 5001
-      image: { repository: ghcr.io/mairie360/projects-front, tag: "dev-f904bc2" }
+      image: { repository: ghcr.io/mairie360/projects-front, tag: "dev-7db9d4e" }
     calendar-front:
       enabled: true
       port: 5002
-      image: { repository: ghcr.io/mairie360/calendar-front, tag: "dev-451a2d9" }
+      image: { repository: ghcr.io/mairie360/calendar-front, tag: "dev-1b671f8" }
     message-front:
       enabled: true
       port: 5003
-      image: { repository: ghcr.io/mairie360/message-front, tag: "dev-b3dc930" }
+      image: { repository: ghcr.io/mairie360/message-front, tag: "dev-3f4156f" }
     dashboard-front:
       enabled: true
       port: 5004
-      image: { repository: ghcr.io/mairie360/dashboard-front, tag: "dev-e62f0a9" }
+      image: { repository: ghcr.io/mairie360/dashboard-front, tag: "dev-25a4161" }
     settings-front:
       enabled: true
       port: 5005
-      image: { repository: ghcr.io/mairie360/settings-front, tag: "dev-bfa2f1c" }
+      image: { repository: ghcr.io/mairie360/settings-front, tag: "dev-d51806c" }
     elearning-front:
       enabled: true
       port: 5006
-      image: { repository: ghcr.io/mairie360/elearning-front, tag: "dev-82686ff" }
+      image: { repository: ghcr.io/mairie360/elearning-front, tag: "dev-71621e0" }
     admin-front:
       enabled: true
       port: 5007
-      image: { repository: ghcr.io/mairie360/administrator-front, tag: "dev-ef8de12" }
+      image: { repository: ghcr.io/mairie360/administrator-front, tag: "dev-aec5f10" }
