@@ -84,6 +84,96 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: '-Demail_api_password'
 
+  # MAIR-1239: the single business API and the authentication API each get a
+  # role of their own, ahead of their instances.
+  - it: "MAIR-1239: Liquibase passes the passwords of mairie360_api and auth_api, read from the database Secret"
+    templates: [charts/liquibase/templates/job.yaml]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MAIRIE360_API_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-database-secret, key: MAIRIE360_API_PASSWORD }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AUTH_API_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-database-secret, key: AUTH_API_PASSWORD }
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '-Dmairie360_api_password="\$MAIRIE360_API_PASSWORD"'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '-Dauth_api_password="\$AUTH_API_PASSWORD"'
+      # The roles of the instances still deployed keep theirs.
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '-Dproject_api_password="\$PROJECT_API_PASSWORD"'
+
+  - it: "MAIR-1239: an instance named mairie360-api connects as mairie360_api with its own password"
+    templates: [charts/APIs/templates/deployment.yaml]
+    set:
+      APIs.instances.mairie360-api:
+        enabled: true
+        image: { repository: ghcr.io/mairie360/mairie360-api, tag: "1.0.0" }
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DB_USER, value: "mairie360_api" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DB_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-database-secret, key: MAIRIE360_API_PASSWORD }
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DB_USER, value: "core_api" }
+
+  - it: "MAIR-1239: an instance named auth-api connects as auth_api, never with the business role nor the superuser"
+    templates: [charts/APIs/templates/deployment.yaml]
+    set:
+      APIs.instances.auth-api:
+        enabled: true
+        image: { repository: ghcr.io/mairie360/auth-api, tag: "1.0.0" }
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-auth-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DB_USER, value: "auth_api" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DB_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-database-secret, key: AUTH_API_PASSWORD }
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DB_USER, value: "mairie360_api" }
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DB_USER, value: "postgres" }
+
+  - it: "MAIR-1239: the database Secret created by the chart carries both passwords"
+    set:
+      database.secret.create: true
+      database.env.POSTGRES_PASSWORD: "test-only"
+      database.rolePasswords:
+        core-api: "a"
+        project-api: "a"
+        calendar-api: "a"
+        message-api: "a"
+        elearning-api: "a"
+        mairie360-api: "business-test-only"
+        auth-api: "auth-test-only"
+    templates: [charts/database/templates/secret.yaml]
+    asserts:
+      - equal: { path: stringData.MAIRIE360_API_PASSWORD, value: "business-test-only" }
+      - equal: { path: stringData.AUTH_API_PASSWORD, value: "auth-test-only" }
+
   - it: Liquibase gets the changelog parameters after the command (Liquibase 5 rejects them before)
     templates: [charts/liquibase/templates/job.yaml]
     asserts:
@@ -151,6 +241,8 @@ tests:
         calendar-api: "test-only"
         message-api: "test-only"
         elearning-api: "test-only"
+        mairie360-api: "test-only"
+        auth-api: "test-only"
     templates: [charts/database/templates/secret.yaml]
     asserts:
       - equal: { path: stringData.ADMIN_EMAIL, value: "" }

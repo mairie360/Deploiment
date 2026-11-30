@@ -169,7 +169,14 @@ global:
     # An API with no entry here gets no DB_USER/DB_PASSWORD at all rather
     # than falling back to the postgres superuser. Keep in sync with
     # scripts/seal-secrets.sh's DB_ROLES.
-    roles: ["core-api", "project-api", "calendar-api", "message-api", "elearning-api"]
+    #
+    # mairie360-api (the single business API) and auth-api (the
+    # authentication API) are the two roles of the merged platform: their
+    # password is sealed and passed to the migration ahead of their
+    # instances, like compliance-api. The five per-domain roles stay while
+    # their instances are deployed.
+    roles: ["core-api", "project-api", "calendar-api", "message-api", "elearning-api",
+            "mairie360-api", "auth-api"]
 
   # Per-instance values that the shared clusters/_base/<env>.yaml references
   # inside env lists (MAIR-414), since a list cannot be partly overridden:
