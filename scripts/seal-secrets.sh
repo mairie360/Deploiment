@@ -177,7 +177,9 @@ REDIS_ROLES="core-api project-api calendar-api message-api elearning-api complia
 # Devops/Database's Liquibase changelog. Keep in sync with that values.yaml
 # key. compliance-api (MAIR-498): same as REDIS_ROLES, sealed ahead of
 # global.compliance.enabled.
-DB_ROLES="core-api project-api calendar-api message-api elearning-api compliance-api"
+# mairie360-api and auth-api: the roles of the single business API and of the
+# authentication API, sealed ahead of their instances.
+DB_ROLES="core-api project-api calendar-api message-api elearning-api compliance-api mairie360-api auth-api"
 
 for bin in kubectl kubeseal openssl; do
   command -v "$bin" >/dev/null || { echo "manquant : $bin"; exit 1; }

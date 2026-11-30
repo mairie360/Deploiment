@@ -462,7 +462,9 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   used only by the `wait-for-db` init container and the Liquibase job to run
   migrations) plus one `<ROLE>_PASSWORD` key per entry of
   `global.database.roles` (`core-api`, `project-api`, `calendar-api`,
-  `message-api`, `elearning-api` — the 5 APIs with a schema). The `APIs` chart gives an
+  `message-api`, `elearning-api` — the 5 APIs with a schema — plus `mairie360-api`
+  and `auth-api`, the roles of the single business API and of the authentication API,
+  sealed and passed to the migration ahead of their instances). The `APIs` chart gives an
   instance in that list `DB_USER`/`DB_PASSWORD` from its own role and
   password; any other instance gets no `DB_USER`/`DB_PASSWORD` at all rather
   than falling back to the superuser. The Liquibase job additionally reads
