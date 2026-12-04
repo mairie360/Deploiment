@@ -55,6 +55,14 @@ To finish, on the group's Argo CD machine, from `/opt/Deploiment` (or through an
 
 commit the new `secrets.yaml`, then empty `global.unsealedInstances` in the instance's `values.yaml`.
 
+## Retired front hosts
+
+After an environment's cut-over, `ingress.redirects` maps each retired host label to the host of the
+front replacing it (`{ project: app, calendar: app, … }`). `https://<from>.<domain>/<anything>`
+answers a 301 to `https://<to>.<domain>/`: a Traefik `redirectRegex` Middleware, or
+`nginx.ingress.kubernetes.io/permanent-redirect`. The retired hosts stay on the fronts certificate.
+A host still served by an enabled front, or a target no enabled front serves, fails the render.
+
 ## Checks
 
 - `tests/mair_1240_merged_platform_test.yaml` (helm unittest);

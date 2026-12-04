@@ -59,6 +59,15 @@ Pour terminer, sur la machine Argo CD du groupe, depuis `/opt/Deploiment` (ou vi
 committer le nouveau `secrets.yaml`, puis vider `global.unsealedInstances` dans le `values.yaml` de
 l'instance.
 
+## Anciens hôtes des fronts
+
+Après la bascule d'un environnement, `ingress.redirects` associe chaque ancien hôte à l'hôte du front
+qui le remplace (`{ project: app, calendar: app, … }`). `https://<from>.<domaine>/<n'importe quoi>`
+répond par une 301 vers `https://<to>.<domaine>/` : un Middleware Traefik `redirectRegex`, ou
+`nginx.ingress.kubernetes.io/permanent-redirect`. Les anciens hôtes restent sur le certificat des
+fronts. Un hôte encore servi par un front activé, ou une cible qu'aucun front activé ne sert, fait
+échouer le rendu.
+
 ## Vérifications
 
 - `tests/mair_1240_merged_platform_test.yaml` (helm unittest) ;
