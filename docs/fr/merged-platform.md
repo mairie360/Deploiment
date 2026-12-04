@@ -59,6 +59,27 @@ Pour terminer, sur la machine Argo CD du groupe, depuis `/opt/Deploiment` (ou vi
 committer le nouveau `secrets.yaml`, puis vider `global.unsealedInstances` dans le `values.yaml` de
 l'instance.
 
+## Bascule d'un environnement
+
+Une fois l'environnement rescellé (`global.unsealedInstances` vide) et le front unique couvrant toutes
+les sections, ses values :
+
+- retirent les anciennes instances `APIs`, `BFFs` et `Fronts` ;
+- retirent les anciennes entrées que le chart déclare par défaut dans `global.apis.instances` /
+  `global.bffs.instances` avec `<nom>: { enabled: false }` (un `null` ne marche pas : Helm remet la
+  valeur par défaut dans les globals des sous-charts). Elles n'ont alors ni compte Redis ni
+  `<NOM>_URL` ;
+- fixent `global.jwt.signing.instances: ["auth-api"]` et `global.compliance.callers: ["mairie360-api"]` ;
+- passent `login-front` sur une image qui se connecte à `auth-api`, avec `DASHBOARD_FRONT_URL` vers
+  `https://app.<domaine>/` (sa destination par défaut et l'origine qu'il accepte comme adresse de retour) ;
+- listent les anciens hôtes des fronts dans `ingress.redirects` (voir plus bas) ;
+- limitent `ingress.websocket.paths` et `global.observability.apis` aux nouveaux services.
+
+Dev bascule d'abord, puis staging, puis prod (avec validation). Les tests unitaires qui couvrent le
+comportement du chart pour les anciens services lisent
+`charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml` (dev avant sa bascule) jusqu'à la
+bascule du dernier environnement.
+
 ## Anciens hôtes des fronts
 
 Après la bascule d'un environnement, `ingress.redirects` associe chaque ancien hôte à l'hôte du front

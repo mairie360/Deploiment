@@ -4,7 +4,7 @@ suite: compliance service (MAIR-498)
 # turns on its database role, its Redis account, its settings and its
 # NetworkPolicy; off, nothing changes for the other services.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   - it: off, Liquibase passes a random throwaway password for the compliance_api role
     templates: [charts/liquibase/templates/job.yaml]

@@ -5,7 +5,7 @@ suite: "MAIR-660: WebSocket Ingress of the fronts"
 # go through it) and with long timeouts on nginx, while the body limit stays
 # on every other path of the fronts Ingress.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 # dev also routes the single front's /ws (MAIR-1240): every test below turns
 # it off to look at the message front alone; mair_1240_merged_platform_test.yaml
 # covers that route.

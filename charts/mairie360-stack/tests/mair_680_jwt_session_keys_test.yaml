@@ -7,7 +7,7 @@ suite: session token keys (MAIR-680, audit A1)
 # The throwaway public keys below were generated for this test only. No
 # private key PEM block appears here (Gitleaks private-key rule, MAIR-677).
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   - it: "MAIR-680: every API gets JWT_PUBLIC_KEY from global.jwt.publicKey"
     set:

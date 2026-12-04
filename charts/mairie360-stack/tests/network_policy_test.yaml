@@ -2,7 +2,7 @@
 #   ingress -> fronts -> bffs -> apis -> data
 suite: network policies
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   - it: pose un default-deny sur tous les pods
     templates: [templates/network-policy.yaml]

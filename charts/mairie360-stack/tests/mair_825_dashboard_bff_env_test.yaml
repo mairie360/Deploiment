@@ -3,7 +3,7 @@ suite: environment of BFF_Dashboard (MAIR-825, MAIR-1106)
 # and shows the commune of global.legal.mairie.name. Every URL is derived from
 # global.apis.instances and MAIRIE_NAME from the legal values: nothing to set per instance.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 templates: [charts/BFFs/templates/deployment.yaml]
 documentSelector:
   path: metadata.name

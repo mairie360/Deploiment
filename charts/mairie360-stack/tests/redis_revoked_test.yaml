@@ -2,7 +2,7 @@ suite: redis JWT revocation list (MAIR-264)
 # Core API writes `revoked:<sid>` (SET + EXPIRE), every API reads it
 # (EXISTS) before accepting a token. The key is not prefixed by API_lib.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   - it: core-api reads and writes revoked:* next to its own prefix
     templates: [charts/redis/templates/configmap.yaml]

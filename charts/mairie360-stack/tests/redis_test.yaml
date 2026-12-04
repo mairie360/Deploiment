@@ -1,6 +1,6 @@
 suite: redis
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   - it: démarre via l'entrypoint ACL et sa configuration montée
     templates: [charts/redis/templates/deployment.yaml]

@@ -4,7 +4,7 @@ suite: Services, URL injection, ingress hosts, resources (MAIR-240)
 # instance expanded through `tpl`, the Ingress hosts derived from the front
 # names, and the resources defaults and overrides of the three workload charts.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   # --- Services -------------------------------------------------------------
   - it: an API Service is a ClusterIP on its own port, selecting only its pods

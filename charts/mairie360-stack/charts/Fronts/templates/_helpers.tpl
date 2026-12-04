@@ -66,7 +66,7 @@ Variables injectées dans TOUS les fronts :
 - name: COMMUNE_NAME
   value: {{ . | quote }}
 {{- end }}
-{{- $bffs := ((($g.bffs) | default dict).instances) | default dict }}
+{{- $bffs := include "mairie360.declared" (((($g.bffs) | default dict).instances) | default dict) | fromJson }}
 {{- range $bffName, $bffConfig := $bffs }}
 - name: {{ $bffName | upper | replace "-" "_" }}_URL
   value: {{ printf "http://%s-%s:%d" $.Release.Name ($bffName | lower) (int ($bffConfig.port | default 4000)) | quote }}
@@ -150,12 +150,13 @@ An instance `env` entry of the same name wins. Takes { root, name, config }.
 */}}
 {{- define "fronts.authApiUrl" -}}
 {{- $g := .root.Values.global | default dict -}}
-{{- $auth := index ((($g.apis | default dict).instances) | default dict) "auth-api" -}}
+{{- $apis := include "mairie360.declared" ((($g.apis | default dict).instances) | default dict) | fromJson -}}
+{{- $auth := index $apis "auth-api" | default dict -}}
 {{- $overridden := false -}}
 {{- range (.config.env | default list) -}}
 {{- if eq .name "AUTH_API_URL" }}{{ $overridden = true }}{{ end -}}
 {{- end -}}
-{{- if and $auth (has .name (.root.Values.authApiInstances | default list)) (not $overridden) -}}
+{{- if and (hasKey $apis "auth-api") (has .name (.root.Values.authApiInstances | default list)) (not $overridden) -}}
 - name: AUTH_API_URL
   value: {{ printf "http://%s-auth-api:%d" .root.Release.Name (int ($auth.port | default 3000)) | quote }}
 {{- end -}}

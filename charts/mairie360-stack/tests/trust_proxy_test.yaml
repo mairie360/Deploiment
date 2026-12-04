@@ -3,7 +3,7 @@ suite: trusted proxies and BFF secrets (MAIR-226, MAIR-414)
 # X-Forwarded-For only through the proxies listed in TRUST_PROXY. Those must
 # be the in-cluster pods (ingress-nginx, the fronts), never a public range.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 templates: [charts/BFFs/templates/deployment.yaml]
 tests:
   - it: user-bff trusts loopback and the k3s pod CIDR only

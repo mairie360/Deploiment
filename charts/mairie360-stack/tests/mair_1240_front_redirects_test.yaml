@@ -3,7 +3,7 @@ suite: "MAIR-1240: retired front hosts answer a 301 to the single front"
 # on the certificate and redirect, permanently, to the root of the front that
 # replaces them.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 release:
   name: r
   namespace: mairie360-dev

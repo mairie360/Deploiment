@@ -155,6 +155,23 @@ set (the single front of the merged platform is `app`), otherwise the instance
 name without "-front" (login-front -> login). Takes { name, config }. Same
 rule as fronts.host in the Fronts subchart: change both together.
 */}}
+{{/*
+The entries of global.apis.instances / global.bffs.instances (a map) that are
+declared, as JSON. An instance values file retires a service the chart
+declares by default with `<name>: { enabled: false }`: a `null` does not work
+there, Helm puts the chart's default back into the globals of the subcharts.
+`{}` stays a declared entry (default port). Read it back with `fromJson`.
+*/}}
+{{- define "mairie360.declared" -}}
+{{- $out := dict -}}
+{{- range $name, $cfg := . -}}
+{{- if and (not (kindIs "invalid" $cfg)) (ne (toString (get ($cfg | default dict) "enabled")) "false") -}}
+{{- $_ := set $out $name ($cfg | default dict) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end }}
+
 {{- define "mairie360.frontHost" -}}
 {{- (.config | default dict).host | default (.name | lower | replace "-front" "") -}}
 {{- end }}

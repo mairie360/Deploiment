@@ -55,6 +55,25 @@ To finish, on the group's Argo CD machine, from `/opt/Deploiment` (or through an
 
 commit the new `secrets.yaml`, then empty `global.unsealedInstances` in the instance's `values.yaml`.
 
+## Cut-over of an environment
+
+Once the environment is re-sealed (`global.unsealedInstances` empty) and the single front covers every
+section, its values:
+
+- drop the old `APIs`, `BFFs` and `Fronts` instances;
+- retire the old entries the chart declares by default in `global.apis.instances` /
+  `global.bffs.instances` with `<name>: { enabled: false }` (a `null` does not work: Helm puts the
+  default back into the subcharts' globals). They then get no Redis account and no `<NAME>_URL`;
+- set `global.jwt.signing.instances: ["auth-api"]` and `global.compliance.callers: ["mairie360-api"]`;
+- move `login-front` to an image that signs in on `auth-api`, with `DASHBOARD_FRONT_URL` pointing at
+  `https://app.<domain>/` (its default destination and the origin it accepts as a return address);
+- list the former front hosts in `ingress.redirects` (see below);
+- keep `ingress.websocket.paths` and `global.observability.apis` to the new services only.
+
+Dev is cut over first, then staging, then prod (with validation). The unit tests that cover the
+chart's behaviour for the old services read `charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml`
+(dev before its cut-over) until the last environment is cut over.
+
 ## Retired front hosts
 
 After an environment's cut-over, `ingress.redirects` maps each retired host label to the host of the

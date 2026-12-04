@@ -35,8 +35,8 @@ real list of instances. Returns a sorted YAML list.
 */}}
 {{- define "redis.roles" -}}
 {{- $g := .Values.global | default dict -}}
-{{- $apis := (($g.apis | default dict).instances) | default dict -}}
-{{- $bffs := (($g.bffs | default dict).instances) | default dict -}}
+{{- $apis := include "mairie360.declared" ((($g.apis | default dict).instances) | default dict) | fromJson -}}
+{{- $bffs := include "mairie360.declared" ((($g.bffs | default dict).instances) | default dict) | fromJson -}}
 {{- $roles := keys $apis -}}
 {{- /* A BFF declared with `redis: false` (the single BFF) gets no account. */ -}}
 {{- range $name, $cfg := $bffs -}}
@@ -59,7 +59,7 @@ starting; the account is then written `off` until the next seal-secrets.sh.
 */}}
 {{- define "redis.optionalRoles" -}}
 {{- $g := .Values.global | default dict -}}
-{{- $bffs := (($g.bffs | default dict).instances) | default dict -}}
+{{- $bffs := include "mairie360.declared" ((($g.bffs | default dict).instances) | default dict) | fromJson -}}
 {{- /* The instances added since the instance was last sealed
      (global.unsealedInstances) too: their account is `off` until then. */ -}}
 {{- concat (keys $bffs) ($g.unsealedInstances | default list) | uniq | sortAlpha | toYaml -}}

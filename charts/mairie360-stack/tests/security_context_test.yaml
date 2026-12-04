@@ -4,7 +4,7 @@ suite: security context (MAIR-229)
 # RuntimeDefault seccomp profile and no ServiceAccount token. The asserts
 # apply to every Deployment the template renders (one per enabled instance).
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   - it: APIs run as distroless nonroot (65532) with a read-only root filesystem
     templates: [charts/APIs/templates/deployment.yaml]

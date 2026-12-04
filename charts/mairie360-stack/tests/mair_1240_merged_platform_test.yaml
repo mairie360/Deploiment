@@ -1,4 +1,4 @@
-suite: "MAIR-1240: services of the merged platform next to the old ones (dev)"
+suite: "MAIR-1240: services of the merged platform next to the old ones (phase A, legacy fixture)"
 # The merge (MAIR-1232) replaces the 20 application services with auth-api,
 # mairie360-api, mairie360-bff, mairie360-front (host `app`) and login-front.
 # Phase A runs them on dev next to the old ones: the authentication API signs
@@ -6,7 +6,7 @@ suite: "MAIR-1240: services of the merged platform next to the old ones (dev)"
 # the single business API, the new services are only reachable along their own
 # hops, and their freshly added secrets do not block the sync of the instance.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   # --- signing key, shared authentication material ----------------------------
   - it: auth-api signs with the instance key, next to core-api; mairie360-api does not

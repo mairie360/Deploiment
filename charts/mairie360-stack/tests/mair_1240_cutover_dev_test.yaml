@@ -1,0 +1,146 @@
+suite: "MAIR-1240: dev runs the merged platform alone"
+# The cut-over of dev: the old APIs, BFFs and fronts are gone, auth-api alone
+# signs the sessions, the login front sends users to the single front, and the
+# former fronts' hosts redirect to it.
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+release:
+  name: r
+  namespace: mairie360-dev
+tests:
+  - it: only the services of the merged platform are deployed
+    templates:
+      - charts/APIs/templates/deployment.yaml
+      - charts/BFFs/templates/deployment.yaml
+      - charts/Fronts/templates/deployment.yaml
+    asserts:
+      - hasDocuments: { count: 2 }
+        template: charts/APIs/templates/deployment.yaml
+      - hasDocuments: { count: 1 }
+        template: charts/BFFs/templates/deployment.yaml
+      - hasDocuments: { count: 2 }
+        template: charts/Fronts/templates/deployment.yaml
+      - matchRegex:
+          path: metadata.name
+          pattern: ^r-(auth-api|mairie360-api|mairie360-bff|login-front|mairie360-front)$
+
+  - it: auth-api alone signs the sessions
+    templates: [charts/APIs/templates/deployment.yaml]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JWT_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef: { name: r-jwt-signing-secret, key: JWT_PRIVATE_KEY }
+        documentSelector: { path: metadata.name, value: r-auth-api }
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^JWT_PRIVATE_KEY$
+        documentSelector: { path: metadata.name, value: r-mairie360-api }
+
+  - it: the retired services get no Redis account, only the two shared ones do
+    templates: [charts/redis/templates/configmap.yaml]
+    asserts:
+      - notMatchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user (core|project|calendar|message|elearning)-api |user [a-z]+-bff '
+      - matchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user auth-api '
+      - matchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user mairie360-api '
+
+  - it: the single BFF only knows the merged platform's services
+    templates: [charts/BFFs/templates/deployment.yaml]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CORE_API_URL, value: "http://r-mairie360-api:3008" }
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^(USER|PROJECT|CALENDAR|MESSAGE|DASHBOARD|SETTINGS|ELEARNING)_BFF_URL$
+
+  - it: the login front signs in on auth-api and sends users to the single front
+    templates: [charts/Fronts/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: r-login-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AUTH_API_URL, value: "http://r-auth-api:3007" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DASHBOARD_FRONT_URL, value: "https://app.dev.mairie360-eip.fr/" }
+          count: 1
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^(USER_BFF_URL|BFF_USER_API_URL)$
+
+  - it: the former fronts' hosts redirect to the root of app.<domain>, over the fronts certificate
+    templates: [templates/redirect-ingress.yaml, templates/ingress.yaml]
+    asserts:
+      - lengthEqual: { path: spec.rules, count: 7 }
+        template: templates/redirect-ingress.yaml
+        documentSelector: { path: kind, value: Ingress }
+      - equal:
+          path: spec.redirectRegex.replacement
+          value: "https://app.dev.mairie360-eip.fr/"
+        template: templates/redirect-ingress.yaml
+        documentSelector: { path: kind, value: Middleware }
+      - lengthEqual: { path: spec.rules, count: 2 }
+        template: templates/ingress.yaml
+      - lengthEqual: { path: "spec.tls[0].hosts", count: 9 }
+        template: templates/ingress.yaml
+      - contains:
+          path: spec.tls[0].hosts
+          content: admin.dev.mairie360-eip.fr
+        template: templates/ingress.yaml
+
+  - it: mairie360-api alone may call compliance-api
+    templates: [charts/APIs/templates/network-policy.yaml]
+    set:
+      global.compliance.enabled: true
+    documentSelector: { path: metadata.name, value: r-apis-compliance-allow-from-core }
+    asserts:
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - podSelector:
+                matchLabels: { app: mairie360-api, app.kubernetes.io/component: api }
+
+  - it: only the single front's WebSocket is routed
+    templates: [templates/websocket-ingress.yaml]
+    asserts:
+      - lengthEqual: { path: spec.rules, count: 1 }
+      - equal:
+          path: spec.rules[0].host
+          value: app.dev.mairie360-eip.fr
+
+  - it: with every BFF scoped, the broad BFF L7 rule is not rendered, the single BFF keeps its own
+    templates: [templates/cilium-l7-visibility.yaml]
+    asserts:
+      - notEqual:
+          path: metadata.name
+          value: r-mairie360-stack-l7-bffs
+      - equal:
+          path: spec.ingress[0].fromEndpoints
+          value:
+            - matchLabels: { app: mairie360-front }
+        documentSelector: { path: metadata.name, value: r-mairie360-stack-l7-mairie360-bff }
+
+  - it: a global entry with enabled false retires the service everywhere (Redis, URLs)
+    templates: [charts/redis/templates/configmap.yaml, charts/Fronts/templates/deployment.yaml]
+    set:
+      global.apis.instances.auth-api: { port: 3007, enabled: false }
+      APIs.instances.auth-api.enabled: false
+    asserts:
+      - notMatchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user auth-api '
+        template: charts/redis/templates/configmap.yaml
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^AUTH_API_URL$
+        template: charts/Fronts/templates/deployment.yaml
+        documentSelector: { path: metadata.name, value: r-login-front }

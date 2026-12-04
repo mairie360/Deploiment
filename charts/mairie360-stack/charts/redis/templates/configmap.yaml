@@ -38,7 +38,7 @@ data:
     {
       echo "user default off resetkeys resetchannels -@all"
       echo "user admin on >$REDIS_PASSWORD ~* &* allcommands"
-      {{- $apis := ((($.Values.global | default dict).apis | default dict).instances) | default dict }}
+      {{- $apis := include "mairie360.declared" (((($.Values.global | default dict).apis | default dict).instances) | default dict) | fromJson }}
       {{- $revoked := $.Values.revokedTokens | default dict }}
       {{- $sessions := $.Values.sessionStates | default dict }}
       {{- $compliance := (($.Values.global | default dict).compliance | default dict) }}
