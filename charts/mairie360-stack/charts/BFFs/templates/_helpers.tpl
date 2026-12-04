@@ -156,10 +156,10 @@ point at mairie360-api. A mapped name replaces the generated one.
 {{- end }}
 {{- end }}
 {{- range $var, $apiName := $apiUrls }}
-{{- $apiConfig := index $apis $apiName | default dict }}
-{{- if not $apiConfig }}
+{{- if not (hasKey $apis $apiName) }}
 {{- fail (printf "BFFs.instances.%s.apiUrls.%s names %s, which is not in global.apis.instances" $.name $var $apiName) }}
 {{- end }}
+{{- $apiConfig := index $apis $apiName | default dict }}
 - name: {{ $var }}
   value: {{ printf "http://%s-%s:%d" $.root.Release.Name ($apiName | lower) (int ($apiConfig.port | default 3000)) | quote }}
 {{- end }}

@@ -385,6 +385,41 @@ tests:
               operator: NotIn
               values: ["compliance-api", "auth-api", "mairie360-api"]
 
+  - it: an empty allowFrom closes the instance instead of leaving it to the broad rule
+    templates: [charts/APIs/templates/network-policy.yaml]
+    set:
+      APIs.instances.mairie360-api.allowFrom: []
+    asserts:
+      - contains:
+          path: spec.podSelector.matchExpressions[0].values
+          content: mairie360-api
+        documentSelector: { path: metadata.name, value: release-name-apis-allow-from-bffs }
+      - notEqual:
+          path: metadata.name
+          value: release-name-apis-mairie360-api-allow-from
+
+  - it: an empty global.compliance.callers admits nobody, never every pod
+    templates: [charts/APIs/templates/network-policy.yaml]
+    set:
+      global.compliance.enabled: true
+      global.compliance.callers: []
+    documentSelector: { path: metadata.name, value: release-name-apis-compliance-allow-from-core }
+    asserts:
+      - equal:
+          path: spec.ingress
+          value: []
+
+  - it: an apiUrls entry may name an API declared with no settings (port 3000)
+    templates: [charts/BFFs/templates/deployment.yaml]
+    set:
+      global.apis.instances.extra-api: {}
+      BFFs.instances.mairie360-bff.apiUrls.EXTRA_URL: extra-api
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-bff }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: EXTRA_URL, value: "http://RELEASE-NAME-extra-api:3000" }
+
   - it: the single BFF only admits the single front, on its port, never another BFF
     templates: [charts/BFFs/templates/network-policy.yaml]
     asserts:

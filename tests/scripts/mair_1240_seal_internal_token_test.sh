@@ -23,6 +23,9 @@ cat > "$WORK/bin/kubectl" <<'EOF'
 # get secret NAME [--ignore-not-found] -o jsonpath={.data.KEY}
 printf '%s\n' "$*" >> "$FAKE_CLUSTER.argv"
 if [ "${KUBECTL_FAIL:-}" = 1 ]; then echo "connection refused" >&2; exit 1; fi
+case "$*" in *"env-app-secrets"*INTERNAL_API_TOKEN*)
+  if [ "${APP_SECRETS_FAIL:-}" = 1 ]; then echo "connection refused" >&2; exit 1; fi ;;
+esac
 args=("$@"); name=""; key=""; ignore=0; create=0; literals=()
 for ((i = 0; i < ${#args[@]}; i++)); do
   a="${args[$i]}"
@@ -91,6 +94,15 @@ good="$(printf 'x%.0s' $(seq 40))"
 rm -f "$WORK/root/clusters/org/instances/env/secrets.yaml"
 INTERNAL_API_TOKEN="$good" run
 if [ "$(sealed env-app-secrets INTERNAL_API_TOKEN)" = "$good" ]; then ok "the imposed token is sealed"; else fail "imposed token not used"; fi
-if INTERNAL_API_TOKEN=short run; then fail "a short token was accepted"; else ok "a short token is refused"; fi
+rm -f "$WORK/root/clusters/org/instances/env/secrets.yaml"
+if INTERNAL_API_TOKEN=short run; then fail "a short token was accepted"
+elif grep -q "INTERNAL_API_TOKEN must hold at least 32 characters" "$WORK/out"; then ok "a short token is refused"
+else fail "a short token failed for another reason: $(tail -2 "$WORK/out")"; fi
+
+echo "== a failed read of the cluster stops instead of generating a new token"
+rm -f "$WORK/root/clusters/org/instances/env/secrets.yaml"
+if APP_SECRETS_FAIL=1 run; then fail "seal-secrets.sh went on after a failed read"
+elif grep -q "stopping before a new INTERNAL_API_TOKEN replaces it" "$WORK/out"; then ok "a failed read of the app Secret stops the run"
+else fail "a failed read stopped for another reason: $(tail -2 "$WORK/out")"; fi
 
 exit "$FAILED"

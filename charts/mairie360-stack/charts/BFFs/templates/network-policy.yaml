@@ -7,7 +7,7 @@ front only, never from another BFF.
 */}}
 {{- $scoped := list }}
 {{- range $name, $cfg := .Values.instances }}
-{{- if and ($cfg | default dict).enabled ($cfg | default dict).allowFrom }}
+{{- if and ($cfg | default dict).enabled (hasKey ($cfg | default dict) "allowFrom") }}
 {{- $scoped = append $scoped $name }}
 {{- end }}
 {{- end }}

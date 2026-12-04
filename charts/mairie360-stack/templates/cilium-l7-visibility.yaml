@@ -22,11 +22,11 @@ Off by default: a cluster without the Cilium CRDs cannot apply them.
 {{- if and .Values.global.networkPolicy.enabled .Values.global.networkPolicy.ciliumL7Visibility }}
 {{- $scopedApis := list "compliance-api" }}
 {{- range $name, $cfg := (.Values.APIs.instances | default dict) }}
-{{- if and ($cfg | default dict).enabled ($cfg | default dict).allowFrom }}{{ $scopedApis = append $scopedApis $name }}{{ end }}
+{{- if and ($cfg | default dict).enabled (hasKey ($cfg | default dict) "allowFrom") }}{{ $scopedApis = append $scopedApis $name }}{{ end }}
 {{- end }}
 {{- $scopedBffs := list }}
 {{- range $name, $cfg := (.Values.BFFs.instances | default dict) }}
-{{- if and ($cfg | default dict).enabled ($cfg | default dict).allowFrom }}{{ $scopedBffs = append $scopedBffs $name }}{{ end }}
+{{- if and ($cfg | default dict).enabled (hasKey ($cfg | default dict) "allowFrom") }}{{ $scopedBffs = append $scopedBffs $name }}{{ end }}
 {{- end }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

@@ -488,7 +488,16 @@ INTERNALTOKEN="${INTERNAL_API_TOKEN:-}"
 if [ -n "$INTERNALTOKEN" ]; then
   echo "  INTERNAL_API_TOKEN  : from INTERNAL_API_TOKEN"
 else
-  [ "$ROTATE" = "--rotate" ] || INTERNALTOKEN="$(prev "${RELEASE}-app-secrets" INTERNAL_API_TOKEN)"
+  if [ "$ROTATE" != "--rotate" ]; then
+    # Unlike prev(), a kubectl error is fatal: reading "absent" by mistake
+    # would replace the token under the running APIs.
+    INTERNALTOKEN="$(kubectl --context "$CTX" -n "$NS" get secret "${RELEASE}-app-secrets" \
+      --ignore-not-found -o jsonpath='{.data.INTERNAL_API_TOKEN}')" || {
+      echo "cannot read ${RELEASE}-app-secrets on ${CTX}: stopping before a new INTERNAL_API_TOKEN replaces it" >&2
+      exit 1
+    }
+    [ -z "$INTERNALTOKEN" ] || INTERNALTOKEN="$(printf '%s' "$INTERNALTOKEN" | base64 -d)"
+  fi
   if [ -n "$INTERNALTOKEN" ]; then
     echo "  INTERNAL_API_TOKEN  : kept from cluster"
   else

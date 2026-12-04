@@ -8,7 +8,7 @@ mairie360-bff -> mairie360-api…) while the old APIs keep the rule "every BFF".
 */}}
 {{- $scoped := list "compliance-api" }}
 {{- range $name, $cfg := .Values.instances }}
-{{- if and ($cfg | default dict).enabled ($cfg | default dict).allowFrom }}
+{{- if and ($cfg | default dict).enabled (hasKey ($cfg | default dict) "allowFrom") }}
 {{- $scoped = append $scoped $name }}
 {{- end }}
 {{- end }}
@@ -96,9 +96,14 @@ spec:
       app.kubernetes.io/component: api
   policyTypes:
     - Ingress
+  {{- /* core-api when callers is not set; an empty list admits nobody (a
+       rule with an empty `from` would admit every pod). */}}
+  {{- $compliance := (.Values.global).compliance | default dict }}
+  {{- $callers := hasKey $compliance "callers" | ternary ($compliance.callers | default list) (list "core-api") }}
+  {{- if $callers }}
   ingress:
     - from:
-        {{- range ((.Values.global).compliance).callers | default (list "core-api") }}
+        {{- range $callers }}
         - podSelector:
             matchLabels:
               app: {{ . }}
@@ -107,5 +112,8 @@ spec:
       ports:
         - protocol: TCP
           port: 3000
+  {{- else }}
+  ingress: []
+  {{- end }}
 {{- end }}
 {{- end }}

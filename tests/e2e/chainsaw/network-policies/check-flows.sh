@@ -91,6 +91,13 @@ while read -r source target expected; do
     # the probes do not).
     target="${target#pod:}"
     ns="$NAMESPACE"
+    # A service the deployed values do not enable (an instance not cut over
+    # yet, INSTANCE=staging run.sh) has no hop to check. An enabled one
+    # without a running pod stays a failure.
+    if [ -z "$(kubectl -n "$ns" get deploy -l "app=${target%%:*},app.kubernetes.io/instance=${RELEASE}" -o name 2>/dev/null)" ]; then
+      printf 'skip  %-19s -> %-26s %s is not deployed\n' "$source" "pod:$target" "${target%%:*}"
+      continue
+    fi
     host=$(kubectl -n "$ns" get pod -l "app=${target%%:*},app.kubernetes.io/instance=${RELEASE}" \
       -o jsonpath='{.items[0].status.podIP}' 2>/dev/null)
     [ -n "$host" ] || host="no-pod-for-${target%%:*}"
