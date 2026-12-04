@@ -298,6 +298,9 @@ secrets:
   # for create=true. Elsewhere scripts/seal-secrets.sh generates it once and
   # never replaces it (a new key makes every enrolled secret unreadable).
   totpEncryptionKey: ""
+  # INTERNAL_API_TOKEN of auth-api and mairie360-api, only for create=true.
+  # Elsewhere scripts/seal-secrets.sh generates it once and keeps it.
+  internalApiToken: ""
 
 # -----------------------------------------------------------------------------
 # Single Ingress for every enabled front (templates/ingress.yaml), plus the

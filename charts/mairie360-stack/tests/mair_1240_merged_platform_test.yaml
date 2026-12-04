@@ -183,6 +183,30 @@ tests:
             valueFrom:
               secretKeyRef: { name: RELEASE-NAME-database-secret, key: AUTH_API_PASSWORD }
 
+  - it: a local cluster (secrets.create) carries the service token only when given
+    templates: [templates/app-secrets.yaml]
+    set:
+      secrets.create: true
+      secrets.s3AccessKey: a
+      secrets.s3SecretKey: b
+      secrets.jwtPrivateKey: placeholder-not-a-key
+      secrets.internalApiToken: "local-internal-api-token-not-a-secret"
+    asserts:
+      - equal:
+          path: stringData.INTERNAL_API_TOKEN
+          value: "local-internal-api-token-not-a-secret"
+
+  - it: without secrets.internalApiToken the local Secret has no such key
+    templates: [templates/app-secrets.yaml]
+    set:
+      secrets.create: true
+      secrets.s3AccessKey: a
+      secrets.s3SecretKey: b
+      secrets.jwtPrivateKey: placeholder-not-a-key
+    asserts:
+      - notExists:
+          path: stringData.INTERNAL_API_TOKEN
+
   # --- Redis --------------------------------------------------------------------
   - it: the two shared accounts use one prefix, write the revocation list, and mairie360-api relays the chat
     templates: [charts/redis/templates/configmap.yaml]
