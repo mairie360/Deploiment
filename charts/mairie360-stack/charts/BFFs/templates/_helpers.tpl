@@ -78,6 +78,11 @@ optional, so a Secret sealed before these accounts does not block the BFFs:
 REDIS_PASSWORD is then unset and REDIS_URL keeps the literal `$(REDIS_PASSWORD)`
 until the next scripts/seal-secrets.sh.
 */}}
+{{- /* A BFF declared with `redis: false` in global.bffs.instances
+       (the single BFF, which reads no Redis) gets neither these variables nor an
+       ACL account (charts/redis, redis.roles). */}}
+{{- $bffGlobal := index (((($.root.Values.global | default dict).bffs | default dict).instances) | default dict) $.name | default dict }}
+{{- if ne (toString (get $bffGlobal "redis")) "false" }}
 - name: REDIS_HOST
   value: {{ printf "%s-redis" $.root.Release.Name | quote }}
 - name: REDIS_PORT
@@ -92,6 +97,7 @@ until the next scripts/seal-secrets.sh.
       optional: true
 - name: REDIS_URL
   value: {{ printf "redis://$(REDIS_USERNAME):$(REDIS_PASSWORD)@%s-redis:6379" $.root.Release.Name | quote }}
+{{- end }}
 {{- /*
 TRUST_PROXY (MAIR-226): Express `trust proxy` = loopback + the in-cluster
 pod CIDR(s), so req.ip is the client address carried by X-Forwarded-For
@@ -134,9 +140,27 @@ only message-bff reads them (MAIR-414: a BFF gets what it reads).
 - name: CALENDAR_FRONT_URL
   value: {{ printf "https://calendar.%s/" $g.domain | quote }}
 {{- end }}
+{{- /*
+`instances.<name>.apiUrls` maps a variable name to an entry of
+global.apis.instances, for a BFF that reads the URL of an API under another
+name: the single BFF still reads CORE_API_URL, PROJECT_API_URL… and they all
+point at mairie360-api. A mapped name replaces the generated one.
+*/}}
 {{- $apis := ((($g.apis) | default dict).instances) | default dict }}
+{{- $apiUrls := $instance.apiUrls | default dict }}
 {{- range $apiName, $apiConfig := $apis }}
-- name: {{ $apiName | upper | replace "-" "_" }}_URL
+{{- $var := printf "%s_URL" ($apiName | upper | replace "-" "_") }}
+{{- if not (hasKey $apiUrls $var) }}
+- name: {{ $var }}
+  value: {{ printf "http://%s-%s:%d" $.root.Release.Name ($apiName | lower) (int ($apiConfig.port | default 3000)) | quote }}
+{{- end }}
+{{- end }}
+{{- range $var, $apiName := $apiUrls }}
+{{- $apiConfig := index $apis $apiName | default dict }}
+{{- if not $apiConfig }}
+{{- fail (printf "BFFs.instances.%s.apiUrls.%s names %s, which is not in global.apis.instances" $.name $var $apiName) }}
+{{- end }}
+- name: {{ $var }}
   value: {{ printf "http://%s-%s:%d" $.root.Release.Name ($apiName | lower) (int ($apiConfig.port | default 3000)) | quote }}
 {{- end }}
 {{- $bffs := ((($g.bffs) | default dict).instances) | default dict }}

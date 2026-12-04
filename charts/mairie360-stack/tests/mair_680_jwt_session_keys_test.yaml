@@ -333,6 +333,8 @@ tests:
       global.jwt.publicKey: "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAHiUmntsKoefgXgXwokjli1dYPMgEjeIJvlESq6owhw4=\n-----END PUBLIC KEY-----\n"
       global.jwt.signing.enabled: false
       APIs.instances.core-api.enabled: false
+      # MAIR-1240: dev also runs auth-api, the other signing instance.
+      APIs.instances.auth-api.enabled: false
     templates: [charts/APIs/templates/deployment.yaml]
     asserts:
       - notFailedTemplate: {}

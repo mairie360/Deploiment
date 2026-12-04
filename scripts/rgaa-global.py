@@ -44,6 +44,8 @@ FRONTS = {
     "elearning-front": ("Elearning_Web_Service", "Formation"),
     "dashboard-front": ("Dashboard_Web_Service", "Tableau de bord"),
     "settings-front": ("Settings_Web_Service", "Paramètres"),
+    # The single front of the merged platform (every section).
+    "mairie360-front": ("Mairie360_Web_Service", "Mairie360"),
 }
 MAX_PAGES = 5
 MAX_ELEMENTS = 3

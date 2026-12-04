@@ -1,4 +1,17 @@
 {{- if (($.Values.global).networkPolicy).enabled }}
+{{- /*
+An instance that lists `allowFrom` (the `app` labels of the pods
+that call it) gets its own policy admitting only those pods, and leaves the
+component-wide rule below. The services of the merged platform all do, so
+they are reachable along their own hops only (login-front -> auth-api,
+mairie360-bff -> mairie360-api…) while the old APIs keep the rule "every BFF".
+*/}}
+{{- $scoped := list "compliance-api" }}
+{{- range $name, $cfg := .Values.instances }}
+{{- if and ($cfg | default dict).enabled ($cfg | default dict).allowFrom }}
+{{- $scoped = append $scoped $name }}
+{{- end }}
+{{- end }}
 # Seuls les BFFs peuvent joindre les APIs, sur leur port conteneur (3000).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -10,11 +23,17 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 spec:
   # compliance-api (MAIR-498) is not reachable from the BFFs: see below.
+  # Neither are the instances with their own `allowFrom`.
   podSelector:
     matchLabels:
       app.kubernetes.io/component: api
     matchExpressions:
-      - { key: app, operator: NotIn, values: ["compliance-api"] }
+      - key: app
+        operator: NotIn
+        values:
+          {{- range $scoped }}
+          - {{ . | quote }}
+          {{- end }}
   policyTypes:
     - Ingress
   ingress:
@@ -25,11 +44,43 @@ spec:
       ports:
         - protocol: TCP
           port: 3000
+{{- range $name, $cfg := .Values.instances }}
+{{- if and ($cfg | default dict).enabled ($cfg | default dict).allowFrom (ne $name "compliance-api") }}
+---
+# {{ $name }} only admits the pods of its `allowFrom`.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "apis.fullname" $ }}-{{ $name }}-allow-from
+  labels:
+    {{- include "apis.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ $name }}
+      app.kubernetes.io/component: api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range $cfg.allowFrom }}
+        - podSelector:
+            matchLabels:
+              app: {{ . }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 3000
+{{- end }}
+{{- end }}
 {{- if ((.Values.global).compliance).enabled }}
 ---
-# MAIR-498: the compliance service holds the erasure credentials; only
-# core-api (which forwards the erasure requests, with a service token) can
-# call it. Its own scans and retries need no inbound traffic.
+# MAIR-498: the compliance service holds the erasure credentials; only the
+# APIs of global.compliance.callers can call it: core-api, which forwards the
+# erasure requests with a service token, and mairie360-api, its successor
+#. Its own scans and retries need no inbound traffic.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -47,10 +98,12 @@ spec:
     - Ingress
   ingress:
     - from:
+        {{- range ((.Values.global).compliance).callers | default (list "core-api") }}
         - podSelector:
             matchLabels:
-              app: core-api
+              app: {{ . }}
               app.kubernetes.io/component: api
+        {{- end }}
       ports:
         - protocol: TCP
           port: 3000

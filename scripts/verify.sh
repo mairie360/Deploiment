@@ -175,18 +175,23 @@ else
   ok "no plaintext secret value"
 fi
 
-step 5b "MAIR-680: core-api alone gets the session signing key (JWT_PRIVATE_KEY)"
+step 5b "MAIR-680: only the signing APIs get the session signing key (JWT_PRIVATE_KEY)"
 # Every Deployment / StatefulSet / CronJob container (and init container)
-# that reads JWT_PRIVATE_KEY, as "<kind>/<name>"; only <env>-core-api may.
+# that reads JWT_PRIVATE_KEY, as "<kind>/<name>"; only the instances of
+# global.jwt.signing.instances may: <env>-core-api and
+# <env>-auth-api (the authentication API of the merged platform). SIGNING_APIS
+# overrides that list (space-separated instance names).
+SIGNING_APIS="${SIGNING_APIS:-core-api auth-api}"
+SIGNER_RE="$(printf '%s\n' $SIGNING_APIS | sed "s|^|^Deployment/${RELEASE}-|; s|\$|\$|" | paste -sd'|' -)"
 # A CronJob's pod template sits under spec.jobTemplate.spec.template.
 # A refused or failed read is a FAIL, never an empty list read as "no signer".
 if SIGNERS="$($K get deploy,statefulset,cronjob -o go-template='{{range .items}}{{$o := printf "%s/%s" .kind .metadata.name}}{{$t := .spec.template}}{{with .spec.jobTemplate}}{{$t = .spec.template}}{{end}}{{with $t}}{{range .spec.containers}}{{range .env}}{{if eq .name "JWT_PRIVATE_KEY"}}{{$o}}{{"\n"}}{{end}}{{end}}{{end}}{{range .spec.initContainers}}{{range .env}}{{if eq .name "JWT_PRIVATE_KEY"}}{{$o}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}{{end}}')"; then
   SIGNERS="$(printf '%s\n' "$SIGNERS" | sort -u)"
-  OTHERS="$(printf '%s\n' "$SIGNERS" | grep -v "^Deployment/${RELEASE}-core-api\$" | grep . || true)"
+  OTHERS="$(printf '%s\n' "$SIGNERS" | grep -Ev "$SIGNER_RE" | grep . || true)"
   if [ -n "$OTHERS" ]; then
-    ko "JWT_PRIVATE_KEY reaches other workloads than core-api: $(echo $OTHERS)"
+    ko "JWT_PRIVATE_KEY reaches other workloads than $SIGNING_APIS: $(echo $OTHERS)"
   else
-    ok "no workload but core-api reads JWT_PRIVATE_KEY"
+    ok "no workload but $SIGNING_APIS reads JWT_PRIVATE_KEY"
   fi
 else
   ko "cannot list the Deployments, StatefulSets and CronJobs (RBAC of this context?)"
@@ -208,9 +213,11 @@ elif printf '%s' "$WORKLOADS" | grep -q 'name: JWT_SECRET$'; then
 else
   ok "no workload gets JWT_SECRET"
 fi
-if [ -n "$SIGNERS" ] && ! $K get deploy "${RELEASE}-core-api" -o yaml 2>/dev/null | grep -q 'name: JWT_PUBLIC_KEY'; then
-  ko "core-api signs but has no JWT_PUBLIC_KEY (global.jwt.publicKey)"
-fi
+for signer in $(printf '%s\n' "$SIGNERS" | sed -n "s|^Deployment/${RELEASE}-||p"); do
+  if ! grep -q 'name: JWT_PUBLIC_KEY' <<<"$($K get deploy "${RELEASE}-${signer}" -o yaml 2>/dev/null)"; then
+    ko "${signer} signs but has no JWT_PUBLIC_KEY (global.jwt.publicKey)"
+  fi
+done
 
 step 6 "Redis requires authentication"
 # Unauthenticated PING from a bff-labelled pod (admitted on 6379 by the redis

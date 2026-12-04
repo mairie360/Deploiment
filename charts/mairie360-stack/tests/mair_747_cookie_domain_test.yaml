@@ -4,10 +4,11 @@ suite: MAIR-747 COOKIE_DOMAIN of every front comes from global.domain (dev)
 values:
   - ../../../clusters/mairie360/instances/dev/values.yaml
 tests:
-  - it: all eight fronts get COOKIE_DOMAIN once, derived from the dev domain
+  - it: all nine fronts get COOKIE_DOMAIN once, derived from the dev domain
     templates: [charts/Fronts/templates/deployment.yaml]
     asserts:
-      - hasDocuments: { count: 8 }
+      # the eight fronts plus the single front of MAIR-1240
+      - hasDocuments: { count: 9 }
       - contains:
           path: spec.template.spec.containers[0].env
           content: { name: COOKIE_DOMAIN, value: ".dev.mairie360-eip.fr" }

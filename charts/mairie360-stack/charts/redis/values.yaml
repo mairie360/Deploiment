@@ -31,7 +31,9 @@ aclCommands: ["get", "set", "del", "exists", "expire"]
 # PUBLISH and SUBSCRIBE (MAIR-394). Message API relays its SSE chat events on
 # `message-api:sse:chat-events` so that every replica notifies the streams it
 # holds. No other role may read or write those channels.
-pubSubRoles: ["message-api"]
+# mairie360-api relays them on `<prefix>:sse:chat-events` (the prefix
+# of global.auth.redisKeyPrefix: `&<prefix>:*`).
+pubSubRoles: ["message-api", "mairie360-api"]
 
 # Shared JWT revocation list (MAIR-264). Core API writes one key per revoked
 # session, `revoked:<sid>` (SET + EXPIRE, TTL = remaining JWT lifetime), and
@@ -42,7 +44,9 @@ pubSubRoles: ["message-api"]
 #     permission `%R~<keyPattern>`;
 revokedTokens:
   keyPattern: "revoked:*"
-  writerRoles: ["core-api"]
+  # auth-api (logout, refresh) and mairie360-api (session revocation) write it
+  # in the merged platform.
+  writerRoles: ["core-api", "auth-api", "mairie360-api"]
 
 # Session states (`session:<sid>`): Core publishes the state of every session
 # it issues a JWT for (hash of the active JWT, user, IP, active/revoked) and

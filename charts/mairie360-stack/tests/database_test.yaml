@@ -6,7 +6,7 @@ values:
 tests:
   - it: an API with a Postgres role gets its own DB_USER, not the superuser
     templates: [charts/APIs/templates/deployment.yaml]
-    documentIndex: 0 # first document = "calendar-api" (alphabetical range order)
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-calendar-api }
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -88,6 +88,9 @@ tests:
   # role of their own, ahead of their instances.
   - it: "MAIR-1239: Liquibase passes the passwords of mairie360_api and auth_api, read from the database Secret"
     templates: [charts/liquibase/templates/job.yaml]
+    # once sealed (dev lists them in global.unsealedInstances until then, MAIR-1240)
+    set:
+      global.unsealedInstances: []
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -115,6 +118,7 @@ tests:
   - it: "MAIR-1239: an instance named mairie360-api connects as mairie360_api with its own password"
     templates: [charts/APIs/templates/deployment.yaml]
     set:
+      global.unsealedInstances: []
       APIs.instances.mairie360-api:
         enabled: true
         image: { repository: ghcr.io/mairie360/mairie360-api, tag: "1.0.0" }
@@ -136,6 +140,7 @@ tests:
   - it: "MAIR-1239: an instance named auth-api connects as auth_api, never with the business role nor the superuser"
     templates: [charts/APIs/templates/deployment.yaml]
     set:
+      global.unsealedInstances: []
       APIs.instances.auth-api:
         enabled: true
         image: { repository: ghcr.io/mairie360/auth-api, tag: "1.0.0" }

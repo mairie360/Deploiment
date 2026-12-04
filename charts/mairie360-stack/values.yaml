@@ -94,6 +94,10 @@ global:
   compliance:
     enabled: false
     port: 3004
+    # The only APIs allowed to call it (NetworkPolicy): core-api forwards the
+    # erasure requests, mairie360-api takes over in the merged platform
+    #.
+    callers: ["core-api", "mairie360-api"]
     # Secret with the erasure credentials, ONLY mounted in compliance-api,
     # every key optional (a connector without its credentials is "not
     # configured" and its erasure step is recorded as such):
@@ -157,6 +161,38 @@ global:
       # JWT_PRIVATE_KEY), the name scripts/seal-secrets.sh seals: no override,
       # so the chart and the provisioning cannot disagree.
       enabled: false
+      # The instances that get JWT_PRIVATE_KEY once enabled. While
+      # the old fronts still renew their sessions through user-bff -> core-api,
+      # core-api and auth-api sign with the same key; the cut-over leaves
+      # auth-api alone. scripts/verify.sh step 5b checks the same list.
+      instances: ["core-api", "auth-api"]
+
+  # Authentication material shared by the authentication API and the
+  # single business API of the merged platform. Both get the same
+  # TOTP_ENCRYPTION_KEY and WebAuthn relying party (the second factors and
+  # passkeys they check together), INTERNAL_API_TOKEN (the service token of
+  # auth-api's /internal/v1 routes, generated once by scripts/seal-secrets.sh;
+  # the other shared instances also get AUTH_API_URL) and one Redis key prefix
+  # (they hand each other invitation, password and e-mail change tokens).
+  # core-api keeps its own TOTP key and WebAuthn settings while it runs.
+  auth:
+    sharedInstances: ["auth-api", "mairie360-api"]
+    # Instance serving /internal/v1 (AUTH_API_URL of the other shared ones).
+    authApi: "auth-api"
+    # REDIS_KEY_PREFIX of the shared instances, and the key/channel prefix
+    # of their Redis ACL accounts. "" = each keeps its own account name.
+    redisKeyPrefix: "mairie360-api"
+    # WEBAUTHN_RP_ORIGIN: https://<host>.<domain> for each of these front
+    # hosts (login signs in with passkeys, settings then app register them).
+    webauthnOriginHosts: ["login", "settings", "app"]
+
+  # Instances added after the instance's secrets.yaml was last
+  # sealed. Their Postgres role and Redis account passwords are optional
+  # secretKeyRefs (the Liquibase job then gives the role a random, thrown away
+  # password and the Redis account stays `off`), so the sync of the whole
+  # instance goes through and only these pods wait for
+  # scripts/seal-secrets.sh. Empty it once every instance has been re-sealed.
+  unsealedInstances: []
 
   database:
     # Nom du Secret Postgres (clés POSTGRES_USER / POSTGRES_PASSWORD /

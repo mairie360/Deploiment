@@ -16,6 +16,7 @@
       "additionalProperties": false,
       "properties": {
         "apis": {},
+        "auth": {},
         "bffs": {},
         "compliance": {},
         "database": {},
@@ -40,7 +41,8 @@
         },
         "observability": {},
         "secrets": {},
-        "trustedProxyCIDRs": {}
+        "trustedProxyCIDRs": {},
+        "unsealedInstances": {}
       }
     },
     "image": {},

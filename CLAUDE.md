@@ -388,16 +388,51 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   `values.yaml` (it is plain config, reviewed in the diff; the ansible role
   shows that output). `tests/mair_680_jwt_session_keys_test.yaml`,
   `tests/scripts/mair_680_seal_signing_key_test.sh`, `scripts/verify.sh`
-  step 5b (no workload but core-api reads `JWT_PRIVATE_KEY`).
+  step 5b (no workload but the signing APIs reads `JWT_PRIVATE_KEY`).
+  **The signers are `global.jwt.signing.instances`** (default `[core-api]`;
+  the umbrella sets `[core-api, auth-api]` while the merged platform runs next
+  to the old services, see below): each one gets the key, and each enabled one
+  fails the render with signing off. `verify.sh` reads the same list from
+  `SIGNING_APIS` (default `core-api auth-api`).
   **Order it was rolled out in, per instance:** seal + paste `publicKey` →
   every API/BFF image verifies EdDSA (API_lib / bffs-lib MAIR-680) →
   `signing.enabled: true` → after `JWT_TIMEOUT`, `JWT_SECRET` dropped. A new
   instance needs its key pair sealed and `publicKey` set before its first
   sync, like its other secrets.
+- **Merged platform next to the old services** (`docs/en/merged-platform.md`).
+  The single platform (`auth-api`, `mairie360-api`, `mairie360-bff`,
+  `mairie360-front` on `app.<domain>`, `login-front`) is declared like any
+  other instance, plus a few generic keys, all inert until an instance uses them:
+  - `global.auth`: `sharedInstances` (`auth-api`, `mairie360-api`) get
+    `TOTP_ENCRYPTION_KEY`, the WebAuthn relying party (origins from
+    `webauthnOriginHosts`), `INTERNAL_API_TOKEN` (`<release>-app-secrets`,
+    optional key) and `REDIS_KEY_PREFIX=redisKeyPrefix`; those that are not
+    `authApi` also get `AUTH_API_URL`. Their Redis accounts use that shared
+    prefix (keys and pub/sub channels).
+  - `APIs/BFFs.instances.<n>.allowFrom` (list of `app` labels): the instance
+    gets its own NetworkPolicy (and Cilium L7 rule) from those pods only, and
+    the broad component rule (`allow-from-bffs` / `allow-from-fronts`) leaves
+    it out with a `NotIn`, since policies add up.
+  - `global.compliance.callers` (default `[core-api]`): who may call
+    compliance-api.
+  - `global.unsealedInstances`: instances added after the instance's
+    `secrets.yaml` was last sealed. Their Postgres/Redis passwords become
+    optional keys, their Redis account stays off, and Liquibase gives their role
+    a throwaway password; empty the list once `seal-secrets.sh` ran again.
+  - `global.bffs.instances.<n>.redis: false` (no Redis account nor `REDIS_*`),
+    `BFFs.instances.<n>.apiUrls` (variable name → API instance, for the single
+    BFF that still reads `CORE_API_URL`…), `BFFs.instances.<n>.podSecurityContext`,
+    `Fronts.instances.<n>.host` (public host label) and `Fronts.authApiInstances`
+    (fronts that get `AUTH_API_URL`, default `[login-front]`).
+
+  `tests/mair_1240_merged_platform_test.yaml`,
+  `tests/scripts/mair_1240_verify_signers_test.sh`,
+  `tests/scripts/mair_1240_seal_internal_token_test.sh`.
 - **`extraObjects`** renders raw manifests through `tpl`; this is how each
   environment's `secrets.yaml` (SealedSecrets) is injected.
 - `templates/ingress.yaml` creates **one Ingress for all enabled fronts**:
-  host = `<frontName minus "-front">.<global.domain>`. **Everything
+  host = `<frontName minus "-front">.<global.domain>`, or
+  `<Fronts.instances.<n>.host>.<global.domain>` when set. **Everything
   controller-specific derives from `global.ingressController`** (`nginx` |
   `traefik`, MAIR-260) through `templates/_helpers.tpl`: `ingressClassName`
   (unless `ingress.className`), the controller namespace the NetworkPolicies

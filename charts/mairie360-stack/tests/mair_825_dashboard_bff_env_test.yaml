@@ -10,6 +10,9 @@ documentSelector:
   value: RELEASE-NAME-dashboard-bff
 tests:
   - it: gets the URLs of every API it reads
+    documentSelector:
+      path: metadata.name
+      value: RELEASE-NAME-dashboard-bff
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env

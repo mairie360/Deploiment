@@ -31,12 +31,12 @@ spec:
   tls:
     - hosts:
         {{- range $frontName, $frontConfig := $enabledFronts }}
-        - {{ printf "%s.%s" ($frontName | lower | replace "-front" "") $domain | quote }}
+        - {{ printf "%s.%s" (include "mairie360.frontHost" (dict "name" $frontName "config" (get $.Values.Fronts.instances $frontName))) $domain | quote }}
         {{- end }}
       secretName: {{ .Values.ingress.tlsSecretName | default (printf "%s-fronts-tls" $fullname) }}
   rules:
     {{- range $frontName, $frontConfig := $enabledFronts }}
-    - host: {{ printf "%s.%s" ($frontName | lower | replace "-front" "") $domain | quote }}
+    - host: {{ printf "%s.%s" (include "mairie360.frontHost" (dict "name" $frontName "config" (get $.Values.Fronts.instances $frontName))) $domain | quote }}
       http:
         paths:
           - path: /

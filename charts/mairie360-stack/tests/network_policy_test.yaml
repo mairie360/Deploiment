@@ -27,6 +27,8 @@ tests:
 
   - it: les APIs n'acceptent que les BFFs sur 3000
     templates: [charts/APIs/templates/network-policy.yaml]
+    # The broad rule; the APIs with their own allowFrom (MAIR-1240) follow it.
+    documentIndex: 0
     asserts:
       - equal:
           path: spec.podSelector.matchLabels["app.kubernetes.io/component"]
@@ -115,7 +117,9 @@ tests:
     set:
       global.networkPolicy.ciliumL7Visibility: true
     asserts:
-      - hasDocuments: { count: 2 }
+      # the two broad rules plus one per service with its own allowFrom
+      # (MAIR-1240 on dev: auth-api, mairie360-api, mairie360-bff)
+      - hasDocuments: { count: 5 }
       - isKind: { of: CiliumNetworkPolicy }
       - isAPIVersion: { of: cilium.io/v2 }
       - exists:

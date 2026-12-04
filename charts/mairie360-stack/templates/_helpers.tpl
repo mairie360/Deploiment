@@ -148,3 +148,13 @@ YAML. Unlike mairie360.ingressAnnotations:
 {{- $annotations = merge (deepCopy ($ws.annotations | default dict)) $annotations -}}
 {{- toYaml $annotations -}}
 {{- end }}
+
+{{/*
+Public host label of a front: `Fronts.instances.<name>.host` when
+set (the single front of the merged platform is `app`), otherwise the instance
+name without "-front" (login-front -> login). Takes { name, config }. Same
+rule as fronts.host in the Fronts subchart: change both together.
+*/}}
+{{- define "mairie360.frontHost" -}}
+{{- (.config | default dict).host | default (.name | lower | replace "-front" "") -}}
+{{- end }}

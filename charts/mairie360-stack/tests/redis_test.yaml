@@ -57,9 +57,11 @@ tests:
       - notMatchRegex:
           path: data["entrypoint.sh"]
           pattern: 'nopass'
+      # A sealed API's account is always on. Only the APIs added since the last
+      # seal (global.unsealedInstances, MAIR-1240) may be off.
       - notMatchRegex:
           path: data["entrypoint.sh"]
-          pattern: 'if \[ -n "\$\{[A-Z_]+_API_REDIS_PASSWORD'
+          pattern: 'if \[ -n "\$\{(CORE|PROJECT|CALENDAR|MESSAGE|ELEARNING)_API_REDIS_PASSWORD'
 
   - it: les probes s'authentifient avec le compte admin, pas le compte default
     templates: [charts/redis/templates/deployment.yaml]
@@ -73,7 +75,7 @@ tests:
 
   - it: chaque API reçoit son propre identifiant ACL Redis, pas le mot de passe partagé
     templates: [charts/APIs/templates/deployment.yaml]
-    documentIndex: 0 # premier document = "calendar-api" (ordre alphabétique du range)
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-calendar-api }
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
