@@ -24,7 +24,8 @@ tests:
     set:
       APIs.instances.calendar-api.enabled: false
     asserts:
-      - hasDocuments: { count: 4 }
+      # dev: the 5 per-domain APIs plus auth-api and mairie360-api (MAIR-1240)
+      - hasDocuments: { count: 6 }
       - notEqual:
           path: metadata.name
           value: RELEASE-NAME-calendar-api
@@ -151,8 +152,9 @@ tests:
     set:
       Fronts.instances.project-front.enabled: false
     asserts:
-      - lengthEqual: { path: spec.rules, count: 7 }
-      - lengthEqual: { path: "spec.tls[0].hosts", count: 7 }
+      # dev: the 8 fronts plus the single front of MAIR-1240, minus this one
+      - lengthEqual: { path: spec.rules, count: 8 }
+      - lengthEqual: { path: "spec.tls[0].hosts", count: 8 }
       - notContains:
           path: "spec.tls[0].hosts"
           content: project.dev.mairie360-eip.fr

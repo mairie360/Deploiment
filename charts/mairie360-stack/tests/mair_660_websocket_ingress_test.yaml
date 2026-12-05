@@ -6,6 +6,9 @@ suite: "MAIR-660: WebSocket Ingress of the fronts"
 # on every other path of the fronts Ingress.
 values:
   - ../../../clusters/mairie360/instances/dev/values.yaml
+# dev also routes the single front's /ws (MAIR-1240): every test below turns
+# it off to look at the message front alone; mair_1240_merged_platform_test.yaml
+# covers that route.
 release:
   name: r
   namespace: mairie360-dev
@@ -14,6 +17,7 @@ tests:
   - it: traefik routes message.<domain>/ws and /stream exactly to the message front, on websecure
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: traefik
     asserts:
       - hasDocuments:
@@ -58,6 +62,7 @@ tests:
   - it: traefik gives the WebSocket router a priority above any fronts rule length
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: traefik
     asserts:
       - equal:
@@ -67,6 +72,7 @@ tests:
   - it: the fronts router keeps its default priority (rule length)
     templates: [templates/ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: traefik
     asserts:
       - notExists:
@@ -75,6 +81,7 @@ tests:
   - it: traefik does not attach the buffering Middleware to the WebSocket route
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: traefik
     asserts:
       - notExists:
@@ -83,6 +90,7 @@ tests:
   - it: the fronts Ingress keeps the body limit Middleware on every other path
     templates: [templates/ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: traefik
     asserts:
       - equal:
@@ -102,6 +110,7 @@ tests:
   - it: reuses the fronts TLS Secret and asks cert-manager for nothing
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: traefik
     asserts:
       - equal:
@@ -118,6 +127,7 @@ tests:
   - it: nginx gets long timeouts, no buffering and the HTTPS redirect, no body limit
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: nginx
     asserts:
       - equal:
@@ -142,6 +152,7 @@ tests:
   - it: nginx follows ingress.websocket.timeoutSeconds
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: nginx
       ingress.websocket.timeoutSeconds: 900
     asserts:
@@ -155,6 +166,7 @@ tests:
   - it: ingress.annotations stay off the WebSocket route, ingress.websocket.annotations win
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: traefik
       ingress.annotations:
         traefik.ingress.kubernetes.io/router.middlewares: mairie360-dev-other@kubernetescrd
@@ -173,6 +185,7 @@ tests:
   - it: a disabled front gets no WebSocket route, and none left renders no Ingress
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       Fronts.instances.message-front.enabled: false
     asserts:
       - hasDocuments:
@@ -181,6 +194,7 @@ tests:
   - it: a front absent from Fronts.instances gets no route
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       ingress.websocket.paths:
         message-front: ["/ws"]
         unknown-front: ["/ws"]
@@ -195,6 +209,7 @@ tests:
   - it: several paths and fronts are routed, each path Exact
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       ingress.websocket.paths:
         message-front: ["/ws", "/ws/v2"]
         calendar-front: ["/live"]
@@ -218,6 +233,7 @@ tests:
   - it: no path listed renders no WebSocket Ingress
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       ingress.websocket.paths: null
     asserts:
       - hasDocuments:
@@ -226,6 +242,7 @@ tests:
   - it: ingress.enabled false renders no WebSocket Ingress
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       ingress.enabled: false
     asserts:
       - hasDocuments:
@@ -242,6 +259,7 @@ tests:
   - it: the fronts still admit only the ingress controller's namespace
     templates: [charts/Fronts/templates/network-policy.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       global.ingressController: traefik
     asserts:
       - equal:
@@ -255,6 +273,7 @@ tests:
   - it: the schema refuses a WebSocket path not starting with /
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       ingress.websocket.paths:
         message-front: ["ws"]
     asserts:
@@ -263,6 +282,7 @@ tests:
   - it: the schema refuses a misspelled ingress.websocket key
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       ingress.websocket.timeoutSecond: 10
     asserts:
       - failedTemplate:
@@ -271,6 +291,7 @@ tests:
   - it: the schema refuses a zero timeout
     templates: [templates/websocket-ingress.yaml]
     set:
+      Fronts.instances.mairie360-front.enabled: false
       ingress.websocket.timeoutSeconds: 0
     asserts:
       - failedTemplate: {}

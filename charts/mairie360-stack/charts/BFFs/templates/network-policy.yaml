@@ -1,4 +1,16 @@
 {{- if (($.Values.global).networkPolicy).enabled }}
+{{- /*
+A BFF that lists `allowFrom` (the `app` labels of the pods that
+call it) gets its own policy admitting only those pods on its port, and leaves
+the component-wide rule below: the single BFF is reachable from the single
+front only, never from another BFF.
+*/}}
+{{- $scoped := list }}
+{{- range $name, $cfg := .Values.instances }}
+{{- if and ($cfg | default dict).enabled (hasKey ($cfg | default dict) "allowFrom") }}
+{{- $scoped = append $scoped $name }}
+{{- end }}
+{{- end }}
 # Les BFFs acceptent le trafic des fronts et des autres BFFs.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -12,6 +24,15 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/component: bff
+    {{- with $scoped }}
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values:
+          {{- range . }}
+          - {{ . | quote }}
+          {{- end }}
+    {{- end }}
   policyTypes:
     - Ingress
   ingress:
@@ -22,4 +43,35 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/component: bff
+{{- range $name, $cfg := .Values.instances }}
+{{- if and ($cfg | default dict).enabled ($cfg | default dict).allowFrom }}
+---
+# {{ $name }} only admits the pods of its `allowFrom`.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "bffs.fullname" $ }}-{{ $name }}-allow-from
+  labels:
+    {{- include "bffs.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ $name }}
+      app.kubernetes.io/component: bff
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range $cfg.allowFrom }}
+        - podSelector:
+            matchLabels:
+              app: {{ . }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $cfg.port | default 4000 }}
+{{- end }}
+{{- end }}
 {{- end }}

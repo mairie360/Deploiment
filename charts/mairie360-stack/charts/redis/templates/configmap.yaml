@@ -66,7 +66,8 @@ data:
       {{- $shared = printf "%s ~%s" $shared $sessions.keyPattern }}
       {{- end }}
       {{- $pubSub := has $role ($.Values.pubSubRoles | default list) }}
-      {{- $acl := printf "~%s:*%s resetchannels%s -@all" $role $shared (ternary (printf " &%s:*" $role) "" $pubSub) }}
+      {{- $prefix := include "redis.keyPrefix" (dict "root" $ "role" $role) }}
+      {{- $acl := printf "~%s:*%s resetchannels%s -@all" $prefix $shared (ternary (printf " &%s:*" $prefix) "" $pubSub) }}
       {{- range $.Values.aclCommands }}{{ $acl = printf "%s +%s" $acl . }}{{ end }}
       {{- range $extraCommands }}{{ $acl = printf "%s +%s" $acl . }}{{ end }}
       {{- if $pubSub }}{{ $acl = printf "%s +publish +subscribe" $acl }}{{ end }}

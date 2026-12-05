@@ -48,9 +48,10 @@ tests:
             name: COMPLIANCE_API_PASSWORD
             valueFrom:
               secretKeyRef: { name: RELEASE-NAME-database-secret, key: COMPLIANCE_API_PASSWORD }
+      # dev's unsealed roles (MAIR-1240) still get a throwaway one, not this one
       - notMatchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: /dev/urandom
+          pattern: 'COMPLIANCE_API_PASSWORD="\$\(head'
 
   - it: on, compliance-api gets its role, its settings and the optional erasure credentials
     set:
@@ -117,26 +118,42 @@ tests:
           path: data["entrypoint.sh"]
           pattern: 'user core-api on >\$CORE_API_REDIS_PASSWORD ~core-api:\* ~revoked:\* ~session:\* resetchannels -@all \+get \+set \+del \+exists \+expire"'
 
-  - it: on, only core-api may call compliance-api, and the BFF rule leaves it out
+  - it: on, only its callers (core-api, mairie360-api) may call compliance-api, and the BFF rule leaves it out
     set:
       global.compliance.enabled: true
     templates: [charts/APIs/templates/network-policy.yaml]
     asserts:
-      - hasDocuments: { count: 2 }
+      # the BFF rule, the own policies of auth-api and mairie360-api (MAIR-1240), compliance-api's
+      - hasDocuments: { count: 4 }
       - contains:
           path: spec.podSelector.matchExpressions
-          content: { key: app, operator: NotIn, values: ["compliance-api"] }
+          content: { key: app, operator: NotIn, values: ["compliance-api", "auth-api", "mairie360-api"] }
         documentIndex: 0
       - equal:
           path: spec.podSelector.matchLabels.app
           value: compliance-api
-        documentIndex: 1
+        documentIndex: 3
       - equal:
           path: spec.ingress[0].from
           value:
             - podSelector:
                 matchLabels: { app: core-api, app.kubernetes.io/component: api }
-        documentIndex: 1
+            - podSelector:
+                matchLabels: { app: mairie360-api, app.kubernetes.io/component: api }
+        documentIndex: 3
+
+  - it: "MAIR-1240: global.compliance.callers chooses who may call compliance-api"
+    set:
+      global.compliance.enabled: true
+      global.compliance.callers: ["mairie360-api"]
+    templates: [charts/APIs/templates/network-policy.yaml]
+    documentSelector: { path: metadata.name, value: release-name-apis-compliance-allow-from-core }
+    asserts:
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - podSelector:
+                matchLabels: { app: mairie360-api, app.kubernetes.io/component: api }
 
   - it: the collector masks personal data in logs and span attributes
     set:

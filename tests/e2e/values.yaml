@@ -33,6 +33,15 @@ global:
   # ingress chainsaw test goes through it (HTTP-01 via Pebble, HTTPS
   # redirect, body limit, X-Forwarded-For).
   ingressController: "traefik"
+  # The services of the merged platform, next to the old ones as on dev: the
+  # network-policies test checks their own `allowFrom` hops.
+  apis:
+    instances:
+      auth-api:      { port: 3007 }
+      mairie360-api: { port: 3008 }
+  bffs:
+    instances:
+      mairie360-bff: { port: 4009, redis: false }
   networkPolicy:
     enabled: true
     egressDefaultDeny: false
@@ -47,6 +56,7 @@ secrets:
   # Placeholders: app-secrets requires the S3 pair when create=true.
   s3AccessKey: "e2e-s3-access-not-a-secret"
   s3SecretKey: "e2e-s3-secret-not-a-secret"
+  internalApiToken: "e2e-internal-api-token-not-a-secret-000"
 
 ingress:
   enabled: true
@@ -76,6 +86,8 @@ database:
     calendar-api: "e2e-calendar-api"
     message-api: "e2e-message-api"
     elearning-api: "e2e-elearning-api"
+    mairie360-api: "e2e-mairie360-api"
+    auth-api: "e2e-auth-api"
   persistence:
     size: "1Gi"
 
@@ -97,6 +109,8 @@ redis:
     calendar-api: "e2e-calendar-api"
     message-api: "e2e-message-api"
     elearning-api: "e2e-elearning-api"
+    auth-api: "e2e-auth-api"
+    mairie360-api: "e2e-mairie360-api"
     user-bff: "e2e-user-bff"
     project-bff: "e2e-project-bff"
     calendar-bff: "e2e-calendar-bff"
@@ -122,6 +136,8 @@ APIs:
     calendar-api:  { enabled: true, image: *whoami, env: *api-env }
     message-api:   { enabled: true, image: *whoami, env: *api-env }
     elearning-api: { enabled: true, image: *whoami, env: *api-env }
+    auth-api:      { enabled: true, image: *whoami, env: *api-env, allowFrom: [login-front, mairie360-bff, mairie360-api] }
+    mairie360-api: { enabled: true, image: *whoami, env: *api-env, allowFrom: [mairie360-bff] }
 
 BFFs:
   resources: *tiny
@@ -133,6 +149,7 @@ BFFs:
     dashboard-bff: { enabled: true, port: 4004, image: *whoami, env: [{ name: WHOAMI_PORT_NUMBER, value: "4004" }] }
     settings-bff:  { enabled: true, port: 4005, image: *whoami, env: [{ name: WHOAMI_PORT_NUMBER, value: "4005" }] }
     elearning-bff: { enabled: true, port: 4006, image: *whoami, env: [{ name: WHOAMI_PORT_NUMBER, value: "4006" }] }
+    mairie360-bff: { enabled: true, port: 4009, image: *whoami, env: [{ name: WHOAMI_PORT_NUMBER, value: "4009" }], allowFrom: [mairie360-front] }
 
 Fronts:
   resources: *tiny
@@ -145,6 +162,7 @@ Fronts:
     settings-front:  { enabled: true, port: 5005, image: *whoami, env: [{ name: WHOAMI_PORT_NUMBER, value: "5005" }] }
     elearning-front: { enabled: true, port: 5006, image: *whoami, env: [{ name: WHOAMI_PORT_NUMBER, value: "5006" }] }
     admin-front:     { enabled: true, port: 5007, image: *whoami, env: [{ name: WHOAMI_PORT_NUMBER, value: "5007" }] }
+    mairie360-front: { enabled: true, port: 5008, host: app, image: *whoami, env: [{ name: WHOAMI_PORT_NUMBER, value: "5008" }] }
 
 # MAIR-240: the backup CronJob and the restore Job run against the S3 endpoint
 # of tests/e2e/s3.yaml (restore.sh). The schedule never fires: the test starts

@@ -10,13 +10,24 @@ allowing every HTTP request ({} = no restriction), on the two HTTP hops:
   bffs          ─► apis   (container port 3000)
 
 They only add visibility: what they allow is already allowed by the
-NetworkPolicies of the BFFs and APIs subcharts. Postgres and Redis stay at L4
+NetworkPolicies of the BFFs and APIs subcharts. Cilium adds up the allow rules
+of both kinds of policy, so an instance with its own `allowFrom` (the
+services of the merged platform) is left out of the two broad rules and
+gets its own L7 rule, from the same pods as its NetworkPolicy. Postgres and Redis stay at L4
 (Hubble still shows every connection and its verdict). The price is an Envoy
 hop on those ports.
 
 Off by default: a cluster without the Cilium CRDs cannot apply them.
 */ -}}
 {{- if and .Values.global.networkPolicy.enabled .Values.global.networkPolicy.ciliumL7Visibility }}
+{{- $scopedApis := list "compliance-api" }}
+{{- range $name, $cfg := (.Values.APIs.instances | default dict) }}
+{{- if and ($cfg | default dict).enabled (hasKey ($cfg | default dict) "allowFrom") }}{{ $scopedApis = append $scopedApis $name }}{{ end }}
+{{- end }}
+{{- $scopedBffs := list }}
+{{- range $name, $cfg := (.Values.BFFs.instances | default dict) }}
+{{- if and ($cfg | default dict).enabled (hasKey ($cfg | default dict) "allowFrom") }}{{ $scopedBffs = append $scopedBffs $name }}{{ end }}
+{{- end }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -29,6 +40,10 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/component: bff
+    {{- with $scopedBffs }}
+    matchExpressions:
+      - { key: app, operator: NotIn, values: {{ toJson . }} }
+    {{- end }}
   ingress:
     - fromEndpoints:
         - matchLabels:
@@ -38,8 +53,10 @@ spec:
       toPorts:
         - ports:
             {{- range $name, $cfg := .Values.global.bffs.instances }}
+            {{- if not (has $name $scopedBffs) }}
             - port: {{ $cfg.port | quote }}
               protocol: TCP
+            {{- end }}
             {{- end }}
           rules:
             http:
@@ -58,8 +75,9 @@ spec:
     matchLabels:
       app.kubernetes.io/component: api
     # Not compliance-api (MAIR-498): this rule would let every BFF reach it.
+    # Nor the APIs with their own `allowFrom`.
     matchExpressions:
-      - { key: app, operator: NotIn, values: ["compliance-api"] }
+      - { key: app, operator: NotIn, values: {{ toJson $scopedApis }} }
   ingress:
     - fromEndpoints:
         - matchLabels:
@@ -71,4 +89,40 @@ spec:
           rules:
             http:
               - {}
+{{- range $group := list (dict "component" "api" "instances" .Values.APIs.instances) (dict "component" "bff" "instances" .Values.BFFs.instances) }}
+{{- range $name, $cfg := ($group.instances | default dict) }}
+{{- if and ($cfg | default dict).enabled ($cfg | default dict).allowFrom (ne $name "compliance-api") }}
+{{- $port := 3000 }}
+{{- if eq $group.component "bff" }}{{ $port = $cfg.port | default 4000 }}{{ end }}
+---
+# L7 visibility on {{ $name }}, from the pods of its `allowFrom` only.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "mairie360.fullname" $ }}-l7-{{ $name }}
+  labels:
+    {{- include "mairie360.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  endpointSelector:
+    matchLabels:
+      app: {{ $name }}
+      app.kubernetes.io/component: {{ $group.component }}
+  ingress:
+    - fromEndpoints:
+        {{- range $cfg.allowFrom }}
+        - matchLabels:
+            app: {{ . }}
+        {{- end }}
+      toPorts:
+        - ports:
+            - port: {{ $port | quote }}
+              protocol: TCP
+          rules:
+            http:
+              - {}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}

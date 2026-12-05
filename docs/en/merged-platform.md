@@ -1,0 +1,62 @@
+# Merged platform
+
+The merged platform replaces the five business APIs, the seven BFFs and seven of the eight fronts with
+five services:
+
+| Service | Image | Role |
+| --- | --- | --- |
+| `auth-api` | `ghcr.io/mairie360/auth-api` | sign-in, second factor, passkeys, sessions; signs the session tokens |
+| `mairie360-api` | `ghcr.io/mairie360/mairie360-api` | every business module (users, projects, calendars, messages, e-learning) |
+| `mairie360-bff` | `ghcr.io/mairie360/bff-mairie360` | the single BFF (Rust, uid 10001, no Redis) |
+| `mairie360-front` | `ghcr.io/mairie360/mairie360-front` | the single front, on `app.<domain>` |
+| `login-front` | `ghcr.io/mairie360/login-front` | the sign-in page, calls `auth-api` directly |
+
+## Running next to the old services
+
+An instance can run both platforms at once (dev does): the new services are plain instances of the
+`APIs`, `BFFs` and `Fronts` charts, and the old ones keep their configuration.
+
+- **Signing.** `global.jwt.signing.instances` lists the instances that get `JWT_PRIVATE_KEY`. While both
+  platforms run, `core-api` and `auth-api` sign with the same key, so a session opened on either side
+  is valid on the other.
+- **Shared authentication material.** `global.auth.sharedInstances` (`auth-api`, `mairie360-api`) get
+  `TOTP_ENCRYPTION_KEY`, the WebAuthn relying party (`webauthnOriginHosts`: `login`, `settings`,
+  `app`), `INTERNAL_API_TOKEN` and `REDIS_KEY_PREFIX`. `mairie360-api` also gets `AUTH_API_URL`, the
+  address of the internal routes of `auth-api`.
+- **Redis.** Both shared instances use the `mairie360-api:` key prefix, write the revocation list
+  (`revoked:*`, `session:*`), and `mairie360-api` relays the chat on `mairie360-api:*` channels.
+  `mairie360-bff` has no account (`redis: false`).
+- **Network.** Each new service lists who may call it in `allowFrom` and gets its own NetworkPolicy:
+
+  ```
+  ingress ─► mairie360-front ─► mairie360-bff ─► mairie360-api ─► compliance-api
+  ingress ─► login-front ─────────────────────► auth-api ◄─ mairie360-bff, mairie360-api
+  ```
+
+  The broad rules (`allow-from-fronts`, `allow-from-bffs`) leave those services out, so an old front or
+  BFF cannot reach them. `global.compliance.callers` lists who may call `compliance-api`.
+
+## Secrets added after an instance was sealed
+
+The new Postgres roles (`auth_api`, `mairie360_api`), their Redis accounts and `INTERNAL_API_TOKEN`
+only exist once `scripts/seal-secrets.sh` has run again. Until then the instance lists those services
+in `global.unsealedInstances`:
+
+- their `DB_PASSWORD` and `REDIS_PASSWORD` are optional keys (the pod starts without them);
+- their Redis account stays off;
+- Liquibase gives their role a random password, thrown away, so the migration does not stop.
+
+To finish, on the group's Argo CD machine, from `/opt/Deploiment` (or through ansible's
+`playbooks/secrets.yml`):
+
+```bash
+./scripts/seal-secrets.sh <kube-context> <org> <env>
+```
+
+commit the new `secrets.yaml`, then empty `global.unsealedInstances` in the instance's `values.yaml`.
+
+## Checks
+
+- `tests/mair_1240_merged_platform_test.yaml` (helm unittest);
+- `tests/scripts/mair_1240_verify_signers_test.sh` and `tests/scripts/mair_1240_seal_internal_token_test.sh`;
+- `scripts/verify.sh` step 5b on a deployed instance (`SIGNING_APIS`, default `core-api auth-api`).

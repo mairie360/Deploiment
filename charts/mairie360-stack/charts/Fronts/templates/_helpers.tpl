@@ -53,7 +53,7 @@ Variables injectées dans TOUS les fronts :
 {{- range $frontName, $frontConfig := .Values.instances }}
 {{- if $frontConfig.enabled }}
 - name: {{ $frontName | upper | replace "-" "_" }}_URL
-  value: {{ printf "https://%s.%s/" ($frontName | lower | replace "-front" "") $domain | quote }}
+  value: {{ printf "https://%s.%s/" (include "fronts.host" (dict "name" $frontName "config" $frontConfig)) $domain | quote }}
 {{- end }}
 {{- end }}
 - name: ADMINISTRATION_FRONT_URL
@@ -128,4 +128,35 @@ Takes { root, config }.
 - name: APP_VERSION
   value: {{ $version | quote }}
 {{- end }}
+{{- end -}}
+
+
+{{/*
+Public host label of a front: `instances.<name>.host` when set (the
+single front of the merged platform is `app`), otherwise the instance name
+without "-front". Same rule as mairie360.frontHost in the umbrella chart (the
+Ingress hosts): change both together. Takes { name, config }.
+*/}}
+{{- define "fronts.host" -}}
+{{- (.config | default dict).host | default (.name | lower | replace "-front" "") -}}
+{{- end -}}
+
+{{/*
+AUTH_API_URL: the login front signs in against the
+authentication API directly, without a BFF. Given to the fronts of
+authApiInstances only, built from global.apis.instances.auth-api (port) like
+the other in-cluster URLs; not rendered while that API is not declared there.
+An instance `env` entry of the same name wins. Takes { root, name, config }.
+*/}}
+{{- define "fronts.authApiUrl" -}}
+{{- $g := .root.Values.global | default dict -}}
+{{- $auth := index ((($g.apis | default dict).instances) | default dict) "auth-api" -}}
+{{- $overridden := false -}}
+{{- range (.config.env | default list) -}}
+{{- if eq .name "AUTH_API_URL" }}{{ $overridden = true }}{{ end -}}
+{{- end -}}
+{{- if and $auth (has .name (.root.Values.authApiInstances | default list)) (not $overridden) -}}
+- name: AUTH_API_URL
+  value: {{ printf "http://%s-auth-api:%d" .root.Release.Name (int ($auth.port | default 3000)) | quote }}
+{{- end -}}
 {{- end -}}

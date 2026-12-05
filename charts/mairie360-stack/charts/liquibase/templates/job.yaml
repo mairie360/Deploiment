@@ -84,12 +84,16 @@ spec:
             {{- if $complianceOn }}
             {{- $roles = append $roles "compliance-api" }}
             {{- end }}
+            {{- $unsealed := $g.unsealedInstances | default list }}
             {{- range $role := $roles }}
             - name: {{ include "liquibase.rolePasswordKey" $role }}
               valueFrom:
                 secretKeyRef:
                   name: {{ include "liquibase.dbSecretName" $ }}
                   key: {{ include "liquibase.rolePasswordKey" $role }}
+                  {{- if has $role $unsealed }}
+                  optional: true
+                  {{- end }}
             {{- end }}
             # MAIR-170: the admin account (users.id = 1) e-mail/password.
             # MAIR-414: required unless adminAccount.required is false (e2e,
@@ -138,6 +142,15 @@ spec:
               # service is enabled here, its password is random and thrown
               # away at each run: the role exists but nobody can log in.
               COMPLIANCE_API_PASSWORD="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+              {{- end }}
+              {{- range $role := $roles }}
+              {{- if has $role $unsealed }}
+              # {{ $role }} was added after this instance was sealed
+              # (global.unsealedInstances): until scripts/seal-secrets.sh seals
+              # its password, the role gets a random one, thrown away like the
+              # compliance_api one above, so the migration does not stop.
+              : "${{ "{" }}{{ include "liquibase.rolePasswordKey" $role }}:=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'){{ "}" }}"
+              {{- end }}
               {{- end }}
               exec liquibase --changelog-file={{ .Values.changelogFile }} update
                 {{- range $role := $roles }} \

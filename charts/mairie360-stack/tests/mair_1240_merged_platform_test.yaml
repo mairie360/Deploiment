@@ -1,0 +1,501 @@
+suite: "MAIR-1240: services of the merged platform next to the old ones (dev)"
+# The merge (MAIR-1232) replaces the 20 application services with auth-api,
+# mairie360-api, mairie360-bff, mairie360-front (host `app`) and login-front.
+# Phase A runs them on dev next to the old ones: the authentication API signs
+# with the same key as core-api and shares its authentication material with
+# the single business API, the new services are only reachable along their own
+# hops, and their freshly added secrets do not block the sync of the instance.
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+tests:
+  # --- signing key, shared authentication material ----------------------------
+  - it: auth-api signs with the instance key, next to core-api; mairie360-api does not
+    templates: [charts/APIs/templates/deployment.yaml]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JWT_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-jwt-signing-secret, key: JWT_PRIVATE_KEY }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-auth-api }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JWT_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-jwt-signing-secret, key: JWT_PRIVATE_KEY }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JWT_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-jwt-signing-secret, key: JWT_PRIVATE_KEY }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+
+  - it: after the cut-over, global.jwt.signing.instances leaves auth-api alone
+    templates: [charts/APIs/templates/deployment.yaml]
+    set:
+      global.jwt.signing.instances: ["auth-api"]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JWT_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-jwt-signing-secret, key: JWT_PRIVATE_KEY }
+
+  - it: an enabled auth-api needs signing on, like core-api
+    templates: [templates/jwt-session-keys.yaml]
+    set:
+      global.jwt.signing.enabled: false
+      APIs.instances.core-api.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: "global.jwt.signing.enabled must be true while auth-api is enabled: JWT_SECRET is gone, its private key is the only way to issue a session. Seal the key pair with scripts/seal-secrets.sh"
+
+  - it: auth-api gets the TOTP key, the WebAuthn relying party, the service token and the shared Redis prefix
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-auth-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TOTP_ENCRYPTION_KEY
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-app-secrets, key: TOTP_ENCRYPTION_KEY, optional: true }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: WEBAUTHN_RP_ID, value: dev.mairie360-eip.fr }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: WEBAUTHN_RP_ORIGIN, value: "https://login.dev.mairie360-eip.fr,https://settings.dev.mairie360-eip.fr,https://app.dev.mairie360-eip.fr" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INTERNAL_API_TOKEN
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-app-secrets, key: INTERNAL_API_TOKEN, optional: true }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: REDIS_KEY_PREFIX, value: mairie360-api }
+      # It serves /internal/v1: it does not call itself.
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AUTH_API_URL, value: "http://RELEASE-NAME-auth-api:3007" }
+
+  - it: mairie360-api gets the same material and calls auth-api's internal routes
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TOTP_ENCRYPTION_KEY
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-app-secrets, key: TOTP_ENCRYPTION_KEY, optional: true }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: WEBAUTHN_RP_ORIGIN, value: "https://login.dev.mairie360-eip.fr,https://settings.dev.mairie360-eip.fr,https://app.dev.mairie360-eip.fr" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INTERNAL_API_TOKEN
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-app-secrets, key: INTERNAL_API_TOKEN, optional: true }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AUTH_API_URL, value: "http://RELEASE-NAME-auth-api:3007" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: REDIS_KEY_PREFIX, value: mairie360-api }
+
+  - it: the other APIs get none of the shared material
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-project-api }
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^(INTERNAL_API_TOKEN|AUTH_API_URL|REDIS_KEY_PREFIX|TOTP_ENCRYPTION_KEY|WEBAUTHN_RP_ID|JWT_PRIVATE_KEY)$
+
+  # --- secrets added after the last seal ---------------------------------------
+  - it: an unsealed instance reads its Postgres and Redis passwords as optional keys
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-auth-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DB_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-database-secret, key: AUTH_API_PASSWORD, optional: true }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REDIS_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-redis, key: auth-api-password, optional: true }
+
+  - it: a sealed instance keeps required keys
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DB_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-database-secret, key: CORE_API_PASSWORD }
+
+  - it: Liquibase gives an unsealed role a throwaway password instead of stopping
+    templates: [charts/liquibase/templates/job.yaml]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AUTH_API_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-database-secret, key: AUTH_API_PASSWORD, optional: true }
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: ': "\$\{AUTH_API_PASSWORD:=\$\(head -c 24 /dev/urandom'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: ': "\$\{MAIRIE360_API_PASSWORD:=\$\(head -c 24 /dev/urandom'
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'CORE_API_PASSWORD:='
+
+  - it: once sealed, Liquibase uses the sealed password only
+    templates: [charts/liquibase/templates/job.yaml]
+    set:
+      global.unsealedInstances: []
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '_API_PASSWORD:='
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AUTH_API_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-database-secret, key: AUTH_API_PASSWORD }
+
+  - it: a local cluster (secrets.create) carries the service token only when given
+    templates: [templates/app-secrets.yaml]
+    set:
+      secrets.create: true
+      secrets.s3AccessKey: a
+      secrets.s3SecretKey: b
+      secrets.jwtPrivateKey: placeholder-not-a-key
+      secrets.internalApiToken: "local-internal-api-token-not-a-secret"
+    asserts:
+      - equal:
+          path: stringData.INTERNAL_API_TOKEN
+          value: "local-internal-api-token-not-a-secret"
+
+  - it: without secrets.internalApiToken the local Secret has no such key
+    templates: [templates/app-secrets.yaml]
+    set:
+      secrets.create: true
+      secrets.s3AccessKey: a
+      secrets.s3SecretKey: b
+      secrets.jwtPrivateKey: placeholder-not-a-key
+    asserts:
+      - notExists:
+          path: stringData.INTERNAL_API_TOKEN
+
+  # --- Redis --------------------------------------------------------------------
+  - it: the two shared accounts use one prefix, write the revocation list, and mairie360-api relays the chat
+    templates: [charts/redis/templates/configmap.yaml]
+    asserts:
+      - matchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user auth-api on >\$AUTH_API_REDIS_PASSWORD ~mairie360-api:\* ~revoked:\* ~session:\* resetchannels -@all'
+      - matchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user mairie360-api on >\$MAIRIE360_API_REDIS_PASSWORD ~mairie360-api:\* ~revoked:\* ~session:\* resetchannels &mairie360-api:\* -@all [^"]*\+publish \+subscribe'
+      # unsealed: off until their password exists, never passwordless
+      - matchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user auth-api off resetpass '
+      - notMatchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user auth-api [^"]*&'
+      - notMatchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'mairie360-bff'
+
+  # --- single BFF ---------------------------------------------------------------
+  - it: mairie360-bff reads every former API URL from mairie360-api, auth-api for the sessions, and no Redis
+    templates: [charts/BFFs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-bff }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CORE_API_URL, value: "http://RELEASE-NAME-mairie360-api:3008" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: PROJECT_API_URL, value: "http://RELEASE-NAME-mairie360-api:3008" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CALENDAR_API_URL, value: "http://RELEASE-NAME-mairie360-api:3008" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: MESSAGE_API_URL, value: "http://RELEASE-NAME-mairie360-api:3008" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ELEARNING_API_URL, value: "http://RELEASE-NAME-mairie360-api:3008" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AUTH_API_URL, value: "http://RELEASE-NAME-auth-api:3007" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CORE_API_URL, value: "http://RELEASE-NAME-mairie360-api:3008" }
+          count: 1
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^REDIS_
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+
+  - it: the old BFFs keep the URLs of the old APIs
+    templates: [charts/BFFs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-project-bff }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: PROJECT_API_URL, value: "http://RELEASE-NAME-project-api:3001" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: REDIS_USERNAME, value: project-bff }
+
+  - it: an apiUrls entry naming an unknown API fails the render
+    templates: [charts/BFFs/templates/deployment.yaml]
+    set:
+      BFFs.instances.mairie360-bff.apiUrls.CORE_API_URL: nope-api
+    asserts:
+      - failedTemplate:
+          errorMessage: "BFFs.instances.mairie360-bff.apiUrls.CORE_API_URL names nope-api, which is not in global.apis.instances"
+
+  # --- fronts and Ingress ----------------------------------------------------------
+  - it: the single front is served on app.<domain>, in the fronts certificate
+    templates: [templates/ingress.yaml]
+    asserts:
+      - contains:
+          path: spec.tls[0].hosts
+          content: app.dev.mairie360-eip.fr
+      - contains:
+          path: spec.rules
+          content:
+            host: app.dev.mairie360-eip.fr
+            http:
+              paths:
+                - path: /
+                  pathType: Prefix
+                  backend: { service: { name: RELEASE-NAME-mairie360-front, port: { number: 80 } } }
+      - notContains:
+          path: spec.tls[0].hosts
+          content: mairie360.dev.mairie360-eip.fr
+
+  - it: the messaging WebSocket of the single front is routed on app.<domain>/ws
+    templates: [templates/websocket-ingress.yaml]
+    asserts:
+      - contains:
+          path: spec.rules
+          content:
+            host: app.dev.mairie360-eip.fr
+            http:
+              paths:
+                - path: /ws
+                  pathType: Exact
+                  backend: { service: { name: RELEASE-NAME-mairie360-front, port: { number: 80 } } }
+
+  - it: the single front knows its own origin, its BFF and the login front
+    templates: [charts/Fronts/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: MAIRIE360_FRONT_URL, value: "https://app.dev.mairie360-eip.fr/" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: MAIRIE360_BFF_URL, value: "http://RELEASE-NAME-mairie360-bff:4009" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: LOGIN_FRONT_URL, value: "https://login.dev.mairie360-eip.fr/" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: COOKIE_DOMAIN, value: ".dev.mairie360-eip.fr" }
+      # it renews and ends sessions through its BFF, never auth-api directly
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AUTH_API_URL, value: "http://RELEASE-NAME-auth-api:3007" }
+
+  - it: the login front signs in against auth-api directly
+    templates: [charts/Fronts/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-login-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AUTH_API_URL, value: "http://RELEASE-NAME-auth-api:3007" }
+          count: 1
+
+  # --- network policies --------------------------------------------------------------
+  - it: auth-api only admits the login front, the single BFF and mairie360-api
+    templates: [charts/APIs/templates/network-policy.yaml]
+    documentSelector: { path: metadata.name, value: release-name-apis-auth-api-allow-from }
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels
+          value: { app: auth-api, app.kubernetes.io/component: api }
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - podSelector: { matchLabels: { app: login-front } }
+                - podSelector: { matchLabels: { app: mairie360-bff } }
+                - podSelector: { matchLabels: { app: mairie360-api } }
+              ports:
+                - { protocol: TCP, port: 3000 }
+
+  - it: mairie360-api only admits the single BFF
+    templates: [charts/APIs/templates/network-policy.yaml]
+    documentSelector: { path: metadata.name, value: release-name-apis-mairie360-api-allow-from }
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - podSelector: { matchLabels: { app: mairie360-bff } }
+              ports:
+                - { protocol: TCP, port: 3000 }
+
+  - it: the BFF-wide API rule leaves out the APIs with their own policy
+    templates: [charts/APIs/templates/network-policy.yaml]
+    documentSelector: { path: metadata.name, value: release-name-apis-allow-from-bffs }
+    asserts:
+      - equal:
+          path: spec.podSelector.matchExpressions
+          value:
+            - key: app
+              operator: NotIn
+              values: ["compliance-api", "auth-api", "mairie360-api"]
+
+  - it: an empty allowFrom closes the instance instead of leaving it to the broad rule
+    templates: [charts/APIs/templates/network-policy.yaml]
+    set:
+      APIs.instances.mairie360-api.allowFrom: []
+    asserts:
+      - contains:
+          path: spec.podSelector.matchExpressions[0].values
+          content: mairie360-api
+        documentSelector: { path: metadata.name, value: release-name-apis-allow-from-bffs }
+      - notEqual:
+          path: metadata.name
+          value: release-name-apis-mairie360-api-allow-from
+
+  - it: an empty global.compliance.callers admits nobody, never every pod
+    templates: [charts/APIs/templates/network-policy.yaml]
+    set:
+      global.compliance.enabled: true
+      global.compliance.callers: []
+    documentSelector: { path: metadata.name, value: release-name-apis-compliance-allow-from-core }
+    asserts:
+      - equal:
+          path: spec.ingress
+          value: []
+
+  - it: an apiUrls entry may name an API declared with no settings (port 3000)
+    templates: [charts/BFFs/templates/deployment.yaml]
+    set:
+      global.apis.instances.extra-api: {}
+      BFFs.instances.mairie360-bff.apiUrls.EXTRA_URL: extra-api
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-bff }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: EXTRA_URL, value: "http://RELEASE-NAME-extra-api:3000" }
+
+  - it: the single BFF only admits the single front, on its port, never another BFF
+    templates: [charts/BFFs/templates/network-policy.yaml]
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - podSelector: { matchLabels: { app: mairie360-front } }
+              ports:
+                - { protocol: TCP, port: 4009 }
+        documentSelector: { path: metadata.name, value: release-name-bffs-mairie360-bff-allow-from }
+      - equal:
+          path: spec.podSelector.matchExpressions
+          value:
+            - key: app
+              operator: NotIn
+              values: ["mairie360-bff"]
+        documentSelector: { path: metadata.name, value: release-name-bffs-allow-from-fronts }
+
+  - it: Cilium L7 visibility follows the same hops for the new services
+    templates: [templates/cilium-l7-visibility.yaml]
+    asserts:
+      - equal:
+          path: spec.ingress[0].fromEndpoints
+          value:
+            - matchLabels: { app: mairie360-front }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-l7-mairie360-bff }
+      - equal:
+          path: spec.ingress[0].toPorts[0].ports
+          value:
+            - { port: "4009", protocol: TCP }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-l7-mairie360-bff }
+      - equal:
+          path: spec.ingress[0].fromEndpoints
+          value:
+            - matchLabels: { app: login-front }
+            - matchLabels: { app: mairie360-bff }
+            - matchLabels: { app: mairie360-api }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-l7-auth-api }
+      # the broad rules leave them out, so they cannot widen the NetworkPolicies
+      - equal:
+          path: spec.endpointSelector.matchExpressions
+          value:
+            - { key: app, operator: NotIn, values: ["mairie360-bff"] }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-l7-bffs }
+      - notContains:
+          path: spec.ingress[0].toPorts[0].ports
+          content: { port: "4009", protocol: TCP }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-l7-bffs }
+      - equal:
+          path: spec.endpointSelector.matchExpressions
+          value:
+            - { key: app, operator: NotIn, values: ["compliance-api", "auth-api", "mairie360-api"] }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-l7-apis }
+---
+suite: "MAIR-1240: staging keeps the old services until its cut-over"
+values:
+  - ../../../clusters/mairie360/instances/staging/values.yaml
+tests:
+  - it: no Redis account, API, BFF nor app host of the merged platform
+    asserts:
+      - notMatchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'auth-api|mairie360-api|mairie360-bff'
+        template: charts/redis/templates/configmap.yaml
+      - notContains:
+          path: spec.tls[0].hosts
+          content: app.staging.mairie360-eip.fr
+        template: templates/ingress.yaml
+    templates: [charts/redis/templates/configmap.yaml, templates/ingress.yaml]
+  - it: no Deployment of the new services
+    templates: [charts/APIs/templates/deployment.yaml]
+    asserts:
+      - notEqual:
+          path: metadata.name
+          value: RELEASE-NAME-auth-api
+      - notEqual:
+          path: metadata.name
+          value: RELEASE-NAME-mairie360-api

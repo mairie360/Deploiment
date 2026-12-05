@@ -259,6 +259,8 @@ tests:
         calendar-api: c
         message-api: d
         elearning-api: e
+        mairie360-api: e
+        auth-api: e
     documentSelector: { path: metadata.name, value: RELEASE-NAME-database-superuser }
     asserts:
       - equal: { path: type, value: kubernetes.io/basic-auth }
@@ -298,6 +300,8 @@ tests:
         calendar-api: c
         message-api: d
         elearning-api: e
+        mairie360-api: e
+        auth-api: e
     documentSelector: { path: kind, value: Cluster }
     asserts:
       - equal: { path: spec.bootstrap.initdb.postInitSQL, value: ['CREATE DATABASE "local_db"'] }

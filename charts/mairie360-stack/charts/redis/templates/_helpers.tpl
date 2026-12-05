@@ -37,7 +37,13 @@ real list of instances. Returns a sorted YAML list.
 {{- $g := .Values.global | default dict -}}
 {{- $apis := (($g.apis | default dict).instances) | default dict -}}
 {{- $bffs := (($g.bffs | default dict).instances) | default dict -}}
-{{- $roles := concat (keys $apis) (keys $bffs) -}}
+{{- $roles := keys $apis -}}
+{{- /* A BFF declared with `redis: false` (the single BFF) gets no account. */ -}}
+{{- range $name, $cfg := $bffs -}}
+{{- if ne (toString (get ($cfg | default dict) "redis")) "false" -}}
+{{- $roles = append $roles $name -}}
+{{- end -}}
+{{- end -}}
 {{- /* MAIR-498: the compliance service's account, only once it is enabled
      (its password key must be sealed first). */ -}}
 {{- if (($g.compliance | default dict).enabled) -}}
@@ -54,7 +60,24 @@ starting; the account is then written `off` until the next seal-secrets.sh.
 {{- define "redis.optionalRoles" -}}
 {{- $g := .Values.global | default dict -}}
 {{- $bffs := (($g.bffs | default dict).instances) | default dict -}}
-{{- keys $bffs | sortAlpha | toYaml -}}
+{{- /* The instances added since the instance was last sealed
+     (global.unsealedInstances) too: their account is `off` until then. */ -}}
+{{- concat (keys $bffs) ($g.unsealedInstances | default list) | uniq | sortAlpha | toYaml -}}
+{{- end -}}
+
+{{/*
+Key prefix of a role's account: global.auth.redisKeyPrefix for the
+instances of global.auth.sharedInstances (auth-api and mairie360-api hand each
+other tokens through prefixed keys, and the APIs chart gives them that
+REDIS_KEY_PREFIX), the role name otherwise (API_lib's default prefix).
+*/}}
+{{- define "redis.keyPrefix" -}}
+{{- $auth := ((.root.Values.global | default dict).auth | default dict) -}}
+{{- if and $auth.redisKeyPrefix (has .role ($auth.sharedInstances | default list)) -}}
+{{- $auth.redisKeyPrefix -}}
+{{- else -}}
+{{- .role -}}
+{{- end -}}
 {{- end -}}
 
 {{/* Nom de la variable d'env portant le mot de passe ACL d'un rôle. */}}

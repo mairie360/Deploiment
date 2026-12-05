@@ -6,9 +6,11 @@ values:
 templates:
   - charts/BFFs/templates/network-policy.yaml
 tests:
-  - it: renders one ingress-only NetworkPolicy on the BFF pods
+  - it: renders ingress-only NetworkPolicies on the BFF pods
     asserts:
-      - hasDocuments: { count: 1 }
+      # plus the own policy of the single BFF (MAIR-1240), checked in
+      # mair_1240_merged_platform_test.yaml
+      - hasDocuments: { count: 2 }
       - isKind: { of: NetworkPolicy }
       - equal:
           path: spec.podSelector.matchLabels["app.kubernetes.io/component"]
@@ -18,6 +20,7 @@ tests:
           value: [Ingress]
 
   - it: accepts the fronts and the other BFFs, nobody else
+    documentIndex: 0
     asserts:
       - lengthEqual:
           path: spec.ingress

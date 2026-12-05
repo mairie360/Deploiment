@@ -16,6 +16,10 @@ OTHER_BFF="${RELEASE}-calendar-bff:4002"
 API="${RELEASE}-core-api:3000"
 DB="${RELEASE}-database:5432"
 REDIS="${RELEASE}-redis:6379"
+# The merged platform, reached on its pods' IP (see probes.yaml).
+AUTH="pod:auth-api:3000"
+BIZ="pod:mairie360-api:3000"
+SINGLE_BFF="pod:mairie360-bff:4009"
 
 FLOWS="
 ingress   $FRONT     allow
@@ -59,6 +63,21 @@ backup    $REDIS     deny
 retention $DB        allow
 retention $API       deny
 retention $REDIS     deny
+
+# Merged platform: each service only admits the pods of its allowFrom, even
+# from the component its broad rule used to admit.
+frontend  $SINGLE_BFF deny
+bff       $BIZ       deny
+bff       $AUTH      deny
+api       $AUTH      deny
+app-mairie360-front $SINGLE_BFF allow
+app-mairie360-front $AUTH       deny
+app-login-front     $AUTH       allow
+app-login-front     $BIZ        deny
+app-mairie360-bff   $BIZ        allow
+app-mairie360-bff   $AUTH       allow
+app-mairie360-api   $AUTH       allow
+app-mairie360-api   $BIZ        deny
 "
 
 FAILED=0
@@ -67,7 +86,22 @@ while read -r source target expected; do
   [ -z "$source" ] && continue
   [[ "$source" == \#* ]] && continue
 
-  if [ "$source" = ingress ]; then
+  if [[ "$target" == pod:* ]]; then
+    # pod:<app>:<port>: the IP of the chart's pod (it has the instance label,
+    # the probes do not).
+    target="${target#pod:}"
+    ns="$NAMESPACE"
+    # A service the deployed values do not enable (an instance not cut over
+    # yet, INSTANCE=staging run.sh) has no hop to check. An enabled one
+    # without a running pod stays a failure.
+    if [ -z "$(kubectl -n "$ns" get deploy -l "app=${target%%:*},app.kubernetes.io/instance=${RELEASE}" -o name 2>/dev/null)" ]; then
+      printf 'skip  %-19s -> %-26s %s is not deployed\n' "$source" "pod:$target" "${target%%:*}"
+      continue
+    fi
+    host=$(kubectl -n "$ns" get pod -l "app=${target%%:*},app.kubernetes.io/instance=${RELEASE}" \
+      -o jsonpath='{.items[0].status.podIP}' 2>/dev/null)
+    [ -n "$host" ] || host="no-pod-for-${target%%:*}"
+  elif [ "$source" = ingress ]; then
     # Cross-namespace: the Service needs its fully qualified name.
     ns=traefik
     host="${target%%:*}.${NAMESPACE}.svc.cluster.local"
@@ -90,9 +124,9 @@ while read -r source target expected; do
   fi
 
   if [ "$actual" = "$expected" ]; then
-    printf 'ok    %-11s -> %-26s %s\n' "$source" "$target" "$actual"
+    printf 'ok    %-19s -> %-26s %s\n' "$source" "$target" "$actual"
   else
-    printf 'FAIL  %-11s -> %-26s expected %s, got %s\n' "$source" "$target" "$expected" "$actual"
+    printf 'FAIL  %-19s -> %-26s expected %s, got %s\n' "$source" "$target" "$expected" "$actual"
     FAILED=1
   fi
 done <<< "$FLOWS"

@@ -116,6 +116,9 @@ c'est aussi le nom du compte ACL Redis dédié à cette instance.
     secretKeyRef:
       name: {{ include "apis.dbSecretName" .root }}
       key: {{ include "apis.dbRolePasswordKey" .name }}
+      {{- if include "apis.unsealed" . }}
+      optional: true
+      {{- end }}
 {{- end }}
 - name: REDIS_HOST
   value: {{ printf "%s-redis" .root.Release.Name | quote }}
@@ -128,6 +131,9 @@ c'est aussi le nom du compte ACL Redis dédié à cette instance.
     secretKeyRef:
       name: {{ printf "%s-redis" .root.Release.Name }}
       key: {{ printf "%s-password" .name }}
+      {{- if include "apis.unsealed" . }}
+      optional: true
+      {{- end }}
 {{- /*
 The APIs (API_lib `Redis::new`) only read REDIS_URL: the credentials must be
 in it, or every command hits the disabled `default` account (NOAUTH).
@@ -140,10 +146,12 @@ not parse"), scripts/verify.sh checks it on the cluster. MAIR-531.
 */}}
 - name: REDIS_URL
   value: {{ printf "redis://$(REDIS_USERNAME):$(REDIS_PASSWORD)@%s-redis:6379" .root.Release.Name | quote }}
+{{- include "apis.redisKeyPrefixEnv" . }}
 {{- /* MAIR-680: no JWT_SECRET anymore, the APIs verify EdDSA tokens only. */}}
 {{- include "apis.jwtKeysEnv" . }}
 {{- include "apis.totpKeyEnv" . }}
 {{- include "apis.webauthnEnv" . }}
+{{- include "apis.internalAuthEnv" . }}
 {{- include "apis.dbPoolEnv" . }}
 {{- include "apis.rateLimitEnv" . }}
 {{- include "apis.otelEnv" . }}
@@ -320,7 +328,7 @@ templates/jwt-session-keys.yaml (umbrella) guards both values.
 - name: JWT_PUBLIC_KEY
   value: {{ . | quote }}
 {{- end }}
-{{- if and (eq .name "core-api") (($jwt.signing).enabled) }}
+{{- if and (has .name (include "apis.signingInstances" .root | fromYamlArray)) (($jwt.signing).enabled) }}
 - name: JWT_PRIVATE_KEY
   valueFrom:
     secretKeyRef:
@@ -339,7 +347,7 @@ crash-looping. scripts/seal-secrets.sh generates it once per instance and
 never replaces it: a new key makes every enrolled secret unreadable.
 */}}
 {{- define "apis.totpKeyEnv" -}}
-{{- if eq .name "core-api" }}
+{{- if or (eq .name "core-api") (include "apis.authShared" .) }}
 - name: TOTP_ENCRYPTION_KEY
   valueFrom:
     secretKeyRef:
@@ -361,10 +369,88 @@ answers 503 on the passkey routes and the administrator cannot allow them.
 */}}
 {{- define "apis.webauthnEnv" -}}
 {{- $domain := ((.root.Values.global).domain) | default "" }}
-{{- if and (eq .name "core-api") $domain }}
+{{- if and (or (eq .name "core-api") (include "apis.authShared" .)) $domain }}
+{{- $origins := list }}
+{{- range ((((.root.Values.global).auth).webauthnOriginHosts) | default (list "login" "settings")) }}
+{{- $origins = append $origins (printf "https://%s.%s" . $domain) }}
+{{- end }}
 - name: WEBAUTHN_RP_ID
   value: {{ $domain | quote }}
 - name: WEBAUTHN_RP_ORIGIN
-  value: {{ printf "https://login.%s,https://settings.%s" $domain $domain | quote }}
+  value: {{ join "," $origins | quote }}
+{{- end }}
+{{- end -}}
+
+
+{{/*
+Instances whose per-instance secret keys (Postgres role password,
+Redis ACL password) may still be missing from the sealed Secrets, i.e. the
+services added since the instance was last sealed (global.unsealedInstances).
+Their secretKeyRefs are optional, so a missing key does not block the sync of
+the whole instance: the pod only fails to connect until scripts/seal-secrets.sh
+runs again. Prints "true" or nothing. Takes { root, name }.
+*/}}
+{{- define "apis.unsealed" -}}
+{{- if has .name (((.root.Values.global).unsealedInstances) | default list) }}true{{ end -}}
+{{- end -}}
+
+{{/*
+The instances sharing the authentication material of the merged
+platform (global.auth.sharedInstances: auth-api and mairie360-api). Prints
+"true" or nothing. Takes { root, name }.
+*/}}
+{{- define "apis.authShared" -}}
+{{- if has .name ((((.root.Values.global).auth).sharedInstances) | default list) }}true{{ end -}}
+{{- end -}}
+
+{{/*
+MAIR-680: the instances that get JWT_PRIVATE_KEY once
+global.jwt.signing.enabled (global.jwt.signing.instances, default core-api).
+While the old fronts run, core-api and auth-api sign with the same key; after
+the cut-over auth-api alone. Returns a YAML list. Takes the root context.
+*/}}
+{{- define "apis.signingInstances" -}}
+{{- ((((.Values.global).jwt).signing).instances) | default (list "core-api") | toYaml -}}
+{{- end -}}
+
+{{/*
+One Redis key prefix for the shared instances. auth-api and
+mairie360-api hand each other tokens (invitation, forgotten password, e-mail
+change) through prefixed keys, while API_lib takes the prefix from the
+username of REDIS_URL, i.e. each instance's own account: REDIS_KEY_PREFIX
+(read first by API_lib) makes it the same. The Redis ACL of those accounts
+follows (charts/redis, redis.keyPrefix).
+*/}}
+{{- define "apis.redisKeyPrefixEnv" -}}
+{{- $prefix := (((.root.Values.global).auth).redisKeyPrefix) | default "" }}
+{{- if and $prefix (include "apis.authShared" .) }}
+- name: REDIS_KEY_PREFIX
+  value: {{ $prefix | quote }}
+{{- end }}
+{{- end -}}
+
+{{/*
+The internal routes of the authentication API (/internal/v1:
+password hashing and check, invitations). Every shared instance gets the
+service token both sides hold (INTERNAL_API_TOKEN of the app Secret, generated
+once by scripts/seal-secrets.sh), and the ones that call it get AUTH_API_URL.
+The key is optional: auth-api answers 503 on /internal without it, and
+mairie360-api refuses to start, until the next seal. Those routes are never
+exposed: no Ingress reaches an API.
+*/}}
+{{- define "apis.internalAuthEnv" -}}
+{{- if include "apis.authShared" . }}
+{{- $auth := (((.root.Values.global).auth).authApi) | default "auth-api" }}
+- name: INTERNAL_API_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "apis.appSecretName" .root }}
+      key: INTERNAL_API_TOKEN
+      optional: true
+{{- if ne .name $auth }}
+{{- $authCfg := index ((((.root.Values.global).apis).instances) | default dict) $auth | default dict }}
+- name: AUTH_API_URL
+  value: {{ printf "http://%s-%s:%d" .root.Release.Name $auth (int ($authCfg.port | default 3000)) | quote }}
+{{- end }}
 {{- end }}
 {{- end -}}

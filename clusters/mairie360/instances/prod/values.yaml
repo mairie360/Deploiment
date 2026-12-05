@@ -57,6 +57,11 @@ global:
   # match ansible's `ingress_controller` for the host; the other prod
   # instances keep the base's nginx until their machine switches.
   ingressController: "traefik"
+  # The Postgres roles of auth-api and mairie360-api were added after this
+  # instance was sealed: Liquibase gives them a throwaway password until
+  # scripts/seal-secrets.sh runs again on the Argo CD machine (then empty this
+  # list). Neither API runs here before the cut-over to the merged platform.
+  unsealedInstances: ["auth-api", "mairie360-api"]
   # Sender of core-api's e-mails; its domain must be verified
   # in the Resend dashboard.
   emailFrom: "noreply@mairie360-eip.fr"

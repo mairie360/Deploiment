@@ -39,6 +39,10 @@ tests:
 
   - it: BFFs run as the node user (1000) with a writable /tmp only
     templates: [charts/BFFs/templates/deployment.yaml]
+    # The Node BFFs; the Rust single BFF of MAIR-1240 runs as 10001
+    # (mair_1240_merged_platform_test.yaml).
+    set:
+      BFFs.instances.mairie360-bff.enabled: false
     asserts:
       - isKind: { of: Deployment }
       - equal:
