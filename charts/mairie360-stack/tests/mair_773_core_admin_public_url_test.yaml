@@ -5,7 +5,7 @@ tests:
   - it: dev gives core-api the administration front URL
     templates: [charts/APIs/templates/deployment.yaml]
     values:
-      - ../../../clusters/mairie360/instances/dev/values.yaml
+      - fixtures/legacy-platform-values.yaml
     documentSelector:
       path: metadata.name
       value: RELEASE-NAME-core-api

@@ -3,7 +3,7 @@ suite: WebAuthn relying party of core-api (MAIR-810)
 # and the login and settings fronts, derived from global.domain, plus the single
 # front `app` of the merged platform (MAIR-1240, global.auth.webauthnOriginHosts).
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 templates: [charts/APIs/templates/deployment.yaml]
 tests:
   - it: core-api gets the relying party of the instance

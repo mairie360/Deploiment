@@ -55,8 +55,35 @@ To finish, on the group's Argo CD machine, from `/opt/Deploiment` (or through an
 
 commit the new `secrets.yaml`, then empty `global.unsealedInstances` in the instance's `values.yaml`.
 
+## Cut-over of an environment
+
+Once the environment is re-sealed (`global.unsealedInstances` empty) and the single front covers every
+section, its values:
+
+- drop the old `APIs`, `BFFs` and `Fronts` instances;
+- retire the old entries the chart declares by default in `global.apis.instances` /
+  `global.bffs.instances` with `<name>: { enabled: false }` (a `null` does not work: Helm puts the
+  default back into the subcharts' globals). They then get no Redis account and no `<NAME>_URL`;
+- set `global.jwt.signing.instances: ["auth-api"]` and `global.compliance.callers: ["mairie360-api"]`;
+- move `login-front` to an image that signs in on `auth-api`, with `DASHBOARD_FRONT_URL` pointing at
+  `https://app.<domain>/` (its default destination and the origin it accepts as a return address);
+- list the former front hosts in `ingress.redirects` (see below);
+- keep `ingress.websocket.paths` and `global.observability.apis` to the new services only.
+
+Dev is cut over first, then staging, then prod (with validation). The unit tests that cover the
+chart's behaviour for the old services read `charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml`
+(dev before its cut-over) until the last environment is cut over.
+
+## Retired front hosts
+
+After an environment's cut-over, `ingress.redirects` maps each retired host label to the host of the
+front replacing it (`{ project: app, calendar: app, … }`). `https://<from>.<domain>/<anything>`
+answers a 301 to `https://<to>.<domain>/`: a Traefik `redirectRegex` Middleware, or
+`nginx.ingress.kubernetes.io/permanent-redirect`. The retired hosts stay on the fronts certificate.
+A host still served by an enabled front, or a target no enabled front serves, fails the render.
+
 ## Checks
 
 - `tests/mair_1240_merged_platform_test.yaml` (helm unittest);
 - `tests/scripts/mair_1240_verify_signers_test.sh` and `tests/scripts/mair_1240_seal_internal_token_test.sh`;
-- `scripts/verify.sh` step 5b on a deployed instance (`SIGNING_APIS`, default `core-api auth-api`).
+- `scripts/verify.sh` on a deployed instance. Step 5b checks the signers (`SIGNING_APIS`; by default `core-api auth-api` while core-api is deployed, `auth-api` once it is gone). Steps 8 and 9 probe core-api on an instance running the former services, and `mairie360-api` once it is cut over: only a pod labelled like `mairie360-bff` reaches it, a generic BFF pod is refused.

@@ -28,6 +28,14 @@ Off by default: a cluster without the Cilium CRDs cannot apply them.
 {{- range $name, $cfg := (.Values.BFFs.instances | default dict) }}
 {{- if and ($cfg | default dict).enabled (hasKey ($cfg | default dict) "allowFrom") }}{{ $scopedBffs = append $scopedBffs $name }}{{ end }}
 {{- end }}
+{{- /* Ports of the BFFs the broad rule covers. Once every BFF has its own
+     allowFrom (the merged platform alone), the broad rule has none and is
+     not rendered: a toPorts entry without ports is invalid. */}}
+{{- $broadBffPorts := list }}
+{{- range $name, $cfg := include "mairie360.declared" (.Values.global.bffs.instances | default dict) | fromJson }}
+{{- if not (has $name $scopedBffs) }}{{ $broadBffPorts = append $broadBffPorts ($cfg.port | default 4000) }}{{ end }}
+{{- end }}
+{{- if $broadBffPorts }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -52,16 +60,15 @@ spec:
             app.kubernetes.io/component: bff
       toPorts:
         - ports:
-            {{- range $name, $cfg := .Values.global.bffs.instances }}
-            {{- if not (has $name $scopedBffs) }}
-            - port: {{ $cfg.port | quote }}
+            {{- range $broadBffPorts }}
+            - port: {{ . | quote }}
               protocol: TCP
-            {{- end }}
             {{- end }}
           rules:
             http:
               - {}
 ---
+{{- end }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

@@ -393,7 +393,9 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   the umbrella sets `[core-api, auth-api]` while the merged platform runs next
   to the old services, see below): each one gets the key, and each enabled one
   fails the render with signing off. `verify.sh` reads the same list from
-  `SIGNING_APIS` (default `core-api auth-api`).
+  `SIGNING_APIS` (default `core-api auth-api` while core-api is deployed,
+  `auth-api` once it is gone; steps 8 and 9 then probe `mairie360-api` from a
+  `mairie360-bff`-labelled pod, `tests/scripts/mair_1240_verify_isolation_test.sh`).
   **Order it was rolled out in, per instance:** seal + paste `publicKey` →
   every API/BFF image verifies EdDSA (API_lib / bffs-lib MAIR-680) →
   `signing.enabled: true` → after `JWT_TIMEOUT`, `JWT_SECRET` dropped. A new
@@ -425,6 +427,21 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
     `Fronts.instances.<n>.host` (public host label) and `Fronts.authApiInstances`
     (fronts that get `AUTH_API_URL`, default `[login-front]`).
 
+  - `ingress.redirects` (retired host label → host of the front replacing
+    it): a 301 to that front's root (`templates/redirect-ingress.yaml`,
+    Traefik `redirectRegex` Middleware or nginx `permanent-redirect`), the
+    retired hosts staying on the fronts certificate.
+  - **Retiring a service the chart declares by default** in
+    `global.apis.instances` / `global.bffs.instances` is
+    `<name>: { enabled: false }`, never `null`: Helm puts the chart default
+    back into the subcharts' globals. Every reader of those maps goes through
+    `mairie360.declared` (umbrella `_helpers.tpl`), which drops such entries.
+
+  **Dev is cut over** (only the merged platform, `auth-api` alone signs, the
+  former front hosts redirect to `app`); staging and prod still run the old
+  services. The suites testing the chart for the old services read
+  `tests/fixtures/legacy-platform-values.yaml` (dev before its cut-over), not
+  the live dev values; `tests/mair_1240_cutover_dev_test.yaml` checks dev itself.
   `tests/mair_1240_merged_platform_test.yaml`,
   `tests/scripts/mair_1240_verify_signers_test.sh`,
   `tests/scripts/mair_1240_seal_internal_token_test.sh`.

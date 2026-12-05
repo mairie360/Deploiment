@@ -4,7 +4,7 @@
 # still fails on any other workload that reads JWT_PRIVATE_KEY, and checks
 # JWT_PUBLIC_KEY on each signer. A fake kubectl answers the signer list from
 # $SIGNERS and the Deployment of each signer, which has JWT_PUBLIC_KEY unless
-# it is listed in $NO_PUBKEY.
+# it is listed in $NO_PUBKEY. core-api is deployed when it is in $SIGNERS.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP=$(mktemp -d)
@@ -14,6 +14,7 @@ mkdir -p "$TMP/bin"
 cat > "$TMP/bin/kubectl" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
+  *"get deploy dev-core-api") case " $SIGNERS " in *" Deployment/dev-core-api "*) exit 0 ;; esac; exit 1 ;;
   *"get deploy,statefulset,cronjob -o go-template="*)
     for s in $SIGNERS; do printf '%s\n' "$s"; done; exit 0 ;;
   *"get deploy dev-"*" -o yaml")
@@ -50,6 +51,10 @@ check "a name that only starts like a signer is not one" \
 run cutover SIGNERS="Deployment/dev-core-api Deployment/dev-auth-api" SIGNING_APIS=auth-api
 check "after the cut-over (SIGNING_APIS=auth-api), core-api signing fails" \
   "step5b cutover | grep -q 'FAIL.*other workloads than auth-api: Deployment/dev-core-api'"
+
+run merged SIGNERS="Deployment/dev-auth-api"
+check "once core-api is gone, auth-api alone is the default signer" \
+  "step5b merged | grep -q 'OK.*no workload but auth-api reads JWT_PRIVATE_KEY'"
 
 run nopub SIGNERS="Deployment/dev-core-api Deployment/dev-auth-api" NO_PUBKEY=auth-api
 check "a signer without JWT_PUBLIC_KEY fails, by name" \

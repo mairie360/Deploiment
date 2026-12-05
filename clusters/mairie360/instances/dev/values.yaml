@@ -50,6 +50,8 @@ global:
       -----END PUBLIC KEY-----
     signing:
       enabled: true
+      # Cut over to the merged platform: the authentication API alone signs.
+      instances: ["auth-api"]
   imagePullSecret: "ghcr-secret"
   # Ingress controller of this machine: "nginx" or "traefik" (MAIR-260).
   # Must match the Argo CD cluster label mairie360.fr/ingress set by ansible
@@ -72,23 +74,37 @@ global:
   # Needs the endpoints below: the chart refuses an enabled collector without them.
   observability:
     enabled: true
-    apis: ["core-api", "auth-api", "mairie360-api"]
+    apis: ["auth-api", "mairie360-api"]
 
-  # The services of the merged platform run
-  # next to the old ones until the single front covers every section; the
-  # cut-over then removes the old ones. Their Services and in-cluster URLs:
+  # Cut over to the merged platform (docs/en/merged-platform.md): only its
+  # services are declared. The old ones, which the chart declares by default,
+  # are retired (enabled: false): neither a Redis account nor a URL.
   apis:
     instances:
+      core-api: { enabled: false }
+      project-api: { enabled: false }
+      calendar-api: { enabled: false }
+      message-api: { enabled: false }
+      elearning-api: { enabled: false }
       auth-api:      { port: 3007 }
       mairie360-api: { port: 3008 }
   bffs:
     instances:
+      user-bff: { enabled: false }
+      project-bff: { enabled: false }
+      calendar-bff: { enabled: false }
+      message-bff: { enabled: false }
+      dashboard-bff: { enabled: false }
+      settings-bff: { enabled: false }
+      elearning-bff: { enabled: false }
       # The single BFF reads no Redis: no ACL account, no REDIS_* variables.
       mairie360-bff: { port: 4009, redis: false }
-  # Added after this instance was sealed: the Postgres role and Redis account
-  # passwords of these two are optional until scripts/seal-secrets.sh runs
-  # again on the Argo CD machine (then empty this list).
-  unsealedInstances: ["auth-api", "mairie360-api"]
+  # mairie360-api alone calls compliance-api, once compliance is on.
+  compliance:
+    callers: ["mairie360-api"]
+  # Every instance is sealed in secrets.yaml (auth-api and mairie360-api
+  # included): no optional password left.
+  unsealedInstances: []
 
 # Secrets fournis par SealedSecret (secrets.yaml, généré par
 # scripts/seal-secrets.sh mairie360 dev). Jamais de valeur en clair ici.
@@ -104,6 +120,15 @@ ingress:
     paths:
       mairie360-front: ["/ws"]
   # 50 MiB body limit and HTTPS redirect: chart defaults (ingress.maxBodySizeMiB).
+  # The hosts of the former fronts answer a 301 to the single front's root.
+  redirects:
+    project: app
+    calendar: app
+    message: app
+    dashboard: app
+    settings: app
+    elearning: app
+    admin: app
 
 # Memory sizing (dev, 4 GB machine, no headroom). Every value below is set from
 # the working set measured on the running instance (crictl stats, 2026-09-28):
@@ -178,45 +203,9 @@ APIs:
     maxConnections: 5
     idleTimeoutSecs: 300
   instances:
-    core-api:
-      enabled: true
-      image: { repository: ghcr.io/mairie360/core-api, tag: "dev-cadb518" }
-      env:
-        - name: PUBLIC_URL
-          value: "https://login.dev.mairie360-eip.fr"
-        # Link of the stolen-session alert e-mail to the administrators: the
-        # agent's sign-in journal in the administration front.
-        - name: ADMIN_PUBLIC_URL
-          value: "https://admin.dev.mairie360-eip.fr"
-        # Transactional e-mails (password reset) are Resend templates sent
-        # through the Resend API since MAIR-522 (API_lib `ResendMailer`), from
-        # no-reply@<EMAIL_DOMAIN>: core-api refuses to start without
-        # RESEND_API_KEY, EMAIL_DOMAIN and PUBLIC_URL. The API key is the one
-        # sealed as SMTP_PASSWORD in <release>-app-secrets
-        # (scripts/seal-secrets.sh, RESEND_API_KEY). EMAIL_DOMAIN must be
-        # verified in the Resend dashboard.
-        - name: RESEND_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: "{{ .Release.Name }}-app-secrets"
-              key: SMTP_PASSWORD
-        - name: EMAIL_DOMAIN
-          value: "mairie360-eip.fr"
-        - name: EMAIL_SENDER_NAME
-          value: "Mairie360 (dev)"
-    project-api:
-      enabled: true
-      image: { repository: ghcr.io/mairie360/project-api, tag: "dev-dee314a" }
-    calendar-api:
-      enabled: true
-      image: { repository: ghcr.io/mairie360/calendar-api, tag: "dev-49ebaf5" }
-    message-api:
-      enabled: true
-      image: { repository: ghcr.io/mairie360/message-api, tag: "dev-e198ff1" }
     # The authentication API (sign-in, second factor, passkeys,
     # session refresh and logout, /internal/v1 for mairie360-api). It signs the
-    # session tokens with the same key as core-api (global.jwt.signing.instances)
-    # and shares its TOTP key, WebAuthn relying party, INTERNAL_API_TOKEN and
+    # session tokens alone (global.jwt.signing.instances) and shares its TOTP key, WebAuthn relying party, INTERNAL_API_TOKEN and
     # Redis prefix with mairie360-api (global.auth). Reached by the login front,
     # the single BFF (refresh, logout) and mairie360-api only.
     auth-api:
@@ -262,7 +251,7 @@ APIs:
         - name: EMAIL_SENDER_NAME
           value: "Mairie360 (dev)"
         # Attachments of the e-learning module: same bucket and key pair as
-        # elearning-api (the API only signs URLs).
+        # the former elearning-api (the API only signs URLs).
         - name: S3_BUCKET
           value: "mairie360-elearning-dev"
         - name: S3_REGION
@@ -281,77 +270,11 @@ APIs:
             secretKeyRef:
               name: "{{ .Release.Name }}-app-secrets"
               key: S3_SECRET_KEY
-    elearning-api:
-      enabled: true
-      image: { repository: ghcr.io/mairie360/elearning-api, tag: "dev-7962af7" }
-      env:
-        # Course attachments are stored in Scaleway Object Storage (S3 API)
-        # and served through presigned URLs. The access key pair lives in
-        # <release>-app-secrets (scripts/seal-secrets.sh, S3_ACCESS_KEY /
-        # S3_SECRET_KEY). Not optional: elearning-api panics without it, so a
-        # missing key shows up as CreateContainerConfigError instead of a
-        # CrashLoop.
-        - name: S3_BUCKET
-          value: "mairie360-elearning-dev"
-        - name: S3_REGION
-          value: "fr-par"
-        - name: S3_ENDPOINT
-          value: "https://s3.fr-par.scw.cloud"
-        - name: S3_PRESIGN_TTL_SECS
-          value: "900"
-        - name: S3_ACCESS_KEY
-          valueFrom:
-            secretKeyRef:
-              name: "{{ .Release.Name }}-app-secrets"
-              key: S3_ACCESS_KEY
-        - name: S3_SECRET_KEY
-          valueFrom:
-            secretKeyRef:
-              name: "{{ .Release.Name }}-app-secrets"
-              key: S3_SECRET_KEY
-
 BFFs:
   resources:
     requests: { memory: "48Mi", cpu: "20m" }
     limits:   { memory: "192Mi", cpu: "500m" }
   instances:
-    user-bff:
-      enabled: true
-      port: 4000
-      image: { repository: ghcr.io/mairie360/bff-user, tag: "dev-8922b93" }
-      env:
-        - name: COOKIE_DOMAIN
-          value: ".dev.mairie360-eip.fr"
-    project-bff:
-      enabled: true
-      port: 4001
-      image: { repository: ghcr.io/mairie360/bff-project, tag: "dev-d57405c" }
-    calendar-bff:
-      enabled: true
-      port: 4002
-      image: { repository: ghcr.io/mairie360/bff-calendar, tag: "dev-9408579" }
-      env:
-        - name: CALENDAR_API_BASE_PATH
-          value: "http://{{ .Release.Name }}-calendar-api:3002"
-    message-bff:
-      enabled: true
-      port: 4003
-      image: { repository: ghcr.io/mairie360/bff-message, tag: "dev-c60ef95" }
-      env:
-        - name: MESSAGE_API_BASE_PATH
-          value: "http://{{ .Release.Name }}-message-api:3003"
-    dashboard-bff:
-      enabled: true
-      port: 4004
-      image: { repository: ghcr.io/mairie360/bff-dashboard, tag: "dev-5e50903" }
-    settings-bff:
-      enabled: true
-      port: 4005
-      image: { repository: ghcr.io/mairie360/bff-settings, tag: "dev-e316949" }
-    elearning-bff:
-      enabled: true
-      port: 4006
-      image: { repository: ghcr.io/mairie360/bff-elearning, tag: "dev-3881b3c" }
     # The single BFF (Rust, uid 10001). It still reads one URL per
     # former API, all pointed at mairie360-api, plus AUTH_API_URL (refresh,
     # logout). Reached by the single front only.
@@ -378,40 +301,17 @@ Fronts:
     requests: { memory: "48Mi", cpu: "50m" }
     limits:   { memory: "192Mi", cpu: "500m" }
   instances:
+    # Signs in against auth-api (AUTH_API_URL, derived) and sends the user to
+    # the single front afterwards: DASHBOARD_FRONT_URL is its default target
+    # and the origin it accepts as a return address.
     login-front:
       enabled: true
       port: 5000
-      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-6ee42b2" }
-    project-front:
-      enabled: true
-      port: 5001
-      image: { repository: ghcr.io/mairie360/projects-front, tag: "dev-7db9d4e" }
-    calendar-front:
-      enabled: true
-      port: 5002
-      image: { repository: ghcr.io/mairie360/calendar-front, tag: "dev-1b671f8" }
-    message-front:
-      enabled: true
-      port: 5003
-      image: { repository: ghcr.io/mairie360/message-front, tag: "dev-3f4156f" }
-    dashboard-front:
-      enabled: true
-      port: 5004
-      image: { repository: ghcr.io/mairie360/dashboard-front, tag: "dev-25a4161" }
-    settings-front:
-      enabled: true
-      port: 5005
-      image: { repository: ghcr.io/mairie360/settings-front, tag: "dev-d51806c" }
-    elearning-front:
-      enabled: true
-      port: 5006
-      image: { repository: ghcr.io/mairie360/elearning-front, tag: "dev-71621e0" }
-    admin-front:
-      enabled: true
-      port: 5007
-      image: { repository: ghcr.io/mairie360/administrator-front, tag: "dev-aec5f10" }
-    # The single front, on app.<domain> (MAIRIE360_FRONT_URL), next
-    # to the old ones until it covers every section. It reads
+      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-f4f750b" }
+      env:
+        - name: DASHBOARD_FRONT_URL
+          value: "https://app.{{ .Values.global.domain }}/"
+    # The single front, on app.<domain> (MAIRIE360_FRONT_URL). It reads
     # MAIRIE360_BFF_URL, LOGIN_FRONT_URL and COOKIE_DOMAIN, all derived.
     mairie360-front:
       enabled: true

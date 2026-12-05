@@ -146,7 +146,7 @@ global.apis.instances, for a BFF that reads the URL of an API under another
 name: the single BFF still reads CORE_API_URL, PROJECT_API_URL… and they all
 point at mairie360-api. A mapped name replaces the generated one.
 */}}
-{{- $apis := ((($g.apis) | default dict).instances) | default dict }}
+{{- $apis := include "mairie360.declared" (((($g.apis) | default dict).instances) | default dict) | fromJson }}
 {{- $apiUrls := $instance.apiUrls | default dict }}
 {{- range $apiName, $apiConfig := $apis }}
 {{- $var := printf "%s_URL" ($apiName | upper | replace "-" "_") }}
@@ -163,7 +163,7 @@ point at mairie360-api. A mapped name replaces the generated one.
 - name: {{ $var }}
   value: {{ printf "http://%s-%s:%d" $.root.Release.Name ($apiName | lower) (int ($apiConfig.port | default 3000)) | quote }}
 {{- end }}
-{{- $bffs := ((($g.bffs) | default dict).instances) | default dict }}
+{{- $bffs := include "mairie360.declared" (((($g.bffs) | default dict).instances) | default dict) | fromJson }}
 {{- range $bffName, $bffConfig := $bffs }}
 - name: {{ $bffName | upper | replace "-" "_" }}_URL
   value: {{ printf "http://%s-%s:%d" $.root.Release.Name ($bffName | lower) (int ($bffConfig.port | default 4000)) | quote }}

@@ -2,7 +2,7 @@ suite: MAIR-747 COOKIE_DOMAIN of every front comes from global.domain (dev)
 # lib-components answers 503 on resume, refresh and logout without COOKIE_DOMAIN: it used to be copied
 # in each front's env list, and dashboard-front and settings-front were missed on dev and staging.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   - it: all nine fronts get COOKIE_DOMAIN once, derived from the dev domain
     templates: [charts/Fronts/templates/deployment.yaml]

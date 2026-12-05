@@ -4,7 +4,7 @@ suite: client IP headers relayed by the fronts (MAIR-414)
 # (TRUST_PROXY, trust_proxy_test.yaml) sees the login pod's IP for every user,
 # so both settings must move together.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 templates: [charts/Fronts/templates/deployment.yaml]
 tests:
   - it: "MAIR-414: login-front relays the client IP headers whenever user-bff trusts its proxies"

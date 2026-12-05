@@ -33,6 +33,11 @@ spec:
         {{- range $frontName, $frontConfig := $enabledFronts }}
         - {{ printf "%s.%s" (include "mairie360.frontHost" (dict "name" $frontName "config" (get $.Values.Fronts.instances $frontName))) $domain | quote }}
         {{- end }}
+        {{- /* Retired hosts keep their certificate: they answer a 301
+        (templates/redirect-ingress.yaml) over HTTPS. */}}
+        {{- range $from := keys (.Values.ingress.redirects | default dict) | sortAlpha }}
+        - {{ printf "%s.%s" $from $domain | quote }}
+        {{- end }}
       secretName: {{ .Values.ingress.tlsSecretName | default (printf "%s-fronts-tls" $fullname) }}
   rules:
     {{- range $frontName, $frontConfig := $enabledFronts }}

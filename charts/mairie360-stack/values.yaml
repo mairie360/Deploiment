@@ -329,6 +329,12 @@ ingress:
   # Extra annotations, added as-is whatever the controller (they win over
   # the generated ones).
   annotations: {}
+  # Retired front hosts: host label -> host label of the front replacing it,
+  # e.g. { project: app }. https://<from>.<domain>/<anything> answers a 301 to
+  # https://<to>.<domain>/ (templates/redirect-ingress.yaml) and <from> stays
+  # on the fronts certificate. A host still served by an enabled front, or a
+  # target no enabled front serves, fails the render.
+  redirects: {}
   # WebSocket and streaming routes (templates/websocket-ingress.yaml). A second Ingress,
   # <release>-websocket, routes these exact paths of a front's host to the
   # same front Service, without what the fronts Ingress adds for plain HTTP:
