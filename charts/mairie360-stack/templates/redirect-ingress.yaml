@@ -36,7 +36,12 @@ reached: the redirect answers first.
 {{- $_ := set $byTarget $to (append (get $byTarget $to | default list) $from) -}}
 {{- end }}
 {{- range $to := keys $byTarget | sortAlpha }}
-{{- $name := printf "%s-redirect-%s" $fullname $to | trunc 63 | trimSuffix "-" }}
+{{- /* Middleware and Ingress share this name: past 63 characters, a hash of
+the target keeps two targets from colliding after truncation. */ -}}
+{{- $name := printf "%s-redirect-%s" $fullname $to }}
+{{- if gt (len $name) 63 }}
+{{- $name = printf "%s-%s" ($name | trunc 54 | trimSuffix "-") (sha256sum $to | trunc 8) }}
+{{- end }}
 {{- $target := printf "https://%s.%s/" $to $domain }}
 {{- if eq $controller "traefik" }}
 ---
