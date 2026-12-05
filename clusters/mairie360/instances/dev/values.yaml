@@ -102,10 +102,9 @@ global:
   # mairie360-api alone calls compliance-api, once compliance is on.
   compliance:
     callers: ["mairie360-api"]
-  # Added after this instance was sealed: the Postgres role and Redis account
-  # passwords of these two are optional until scripts/seal-secrets.sh runs
-  # again on the Argo CD machine (then empty this list).
-  unsealedInstances: ["auth-api", "mairie360-api"]
+  # Every instance is sealed in secrets.yaml (auth-api and mairie360-api
+  # included): no optional password left.
+  unsealedInstances: []
 
 # Secrets fournis par SealedSecret (secrets.yaml, généré par
 # scripts/seal-secrets.sh mairie360 dev). Jamais de valeur en clair ici.
