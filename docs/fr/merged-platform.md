@@ -93,4 +93,4 @@ fronts. Un hôte encore servi par un front activé, ou une cible qu'aucun front 
 
 - `tests/mair_1240_merged_platform_test.yaml` (helm unittest) ;
 - `tests/scripts/mair_1240_verify_signers_test.sh` et `tests/scripts/mair_1240_seal_internal_token_test.sh` ;
-- `scripts/verify.sh` étape 5b sur une instance déployée (`SIGNING_APIS`, par défaut `core-api auth-api`).
+- `scripts/verify.sh` sur une instance déployée. L'étape 5b contrôle les signataires (`SIGNING_APIS` ; par défaut `core-api auth-api` tant que core-api est déployé, `auth-api` une fois qu'il a disparu). Les étapes 8 et 9 sondent core-api sur une instance qui fait tourner les anciens services, et `mairie360-api` une fois basculée : seul un pod étiqueté comme `mairie360-bff` l'atteint, un pod BFF quelconque est refusé.

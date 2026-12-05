@@ -86,4 +86,4 @@ A host still served by an enabled front, or a target no enabled front serves, fa
 
 - `tests/mair_1240_merged_platform_test.yaml` (helm unittest);
 - `tests/scripts/mair_1240_verify_signers_test.sh` and `tests/scripts/mair_1240_seal_internal_token_test.sh`;
-- `scripts/verify.sh` step 5b on a deployed instance (`SIGNING_APIS`, default `core-api auth-api`).
+- `scripts/verify.sh` on a deployed instance. Step 5b checks the signers (`SIGNING_APIS`; by default `core-api auth-api` while core-api is deployed, `auth-api` once it is gone). Steps 8 and 9 probe core-api on an instance running the former services, and `mairie360-api` once it is cut over: only a pod labelled like `mairie360-bff` reaches it, a generic BFF pod is refused.

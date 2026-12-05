@@ -175,13 +175,20 @@ else
   ok "no plaintext secret value"
 fi
 
+# The instance still runs the former services while core-api is deployed;
+# once it is cut over to the merged platform, auth-api alone signs and
+# mairie360-api is the business API (steps 5b, 8 and 9).
+if $K get deploy "${RELEASE}-core-api" >/dev/null 2>&1; then LEGACY=1; else LEGACY=0; fi
+
 step 5b "MAIR-680: only the signing APIs get the session signing key (JWT_PRIVATE_KEY)"
 # Every Deployment / StatefulSet / CronJob container (and init container)
 # that reads JWT_PRIVATE_KEY, as "<kind>/<name>"; only the instances of
 # global.jwt.signing.instances may: <env>-core-api and
-# <env>-auth-api (the authentication API of the merged platform). SIGNING_APIS
-# overrides that list (space-separated instance names).
-SIGNING_APIS="${SIGNING_APIS:-core-api auth-api}"
+# <env>-auth-api (the authentication API of the merged platform) while both
+# run, auth-api alone once core-api is gone. SIGNING_APIS overrides that list
+# (space-separated instance names).
+if [ "$LEGACY" = 1 ]; then DEFAULT_SIGNERS="core-api auth-api"; else DEFAULT_SIGNERS="auth-api"; fi
+SIGNING_APIS="${SIGNING_APIS:-$DEFAULT_SIGNERS}"
 SIGNER_RE="$(printf '%s\n' $SIGNING_APIS | sed "s|^|^Deployment/${RELEASE}-|; s|\$|\$|" | paste -sd'|' -)"
 # A CronJob's pod template sits under spec.jobTemplate.spec.template.
 # A refused or failed read is a FAIL, never an empty list read as "no signer".
@@ -238,19 +245,42 @@ else
   ok "job already cleaned up (hook deleted after success)"
 fi
 
+# The API steps 8 and 9 probe: core-api while the instance runs the former
+# services (any bff-labelled pod may call it), mairie360-api once it is cut
+# over to the merged platform (its allowFrom admits mairie360-bff pods only;
+# the allowed probe carries that BFF's `app` label, so it joins the BFF's
+# Service for the few seconds it lives).
+if [ "$LEGACY" = 1 ]; then
+  API=core-api; API_PORT=3000
+  ALLOW_LABELS="app.kubernetes.io/component=bff"; DENY_LABELS=""
+else
+  API=mairie360-api
+  API_PORT="$($K get svc "${RELEASE}-mairie360-api" -o jsonpath='{.spec.ports[0].port}' 2>/dev/null)"
+  API_PORT="${API_PORT:-3008}"
+  ALLOW_LABELS="app=mairie360-bff,app.kubernetes.io/component=bff"
+  DENY_LABELS="app.kubernetes.io/component=bff"
+fi
+API_URL="http://${RELEASE}-${API}:${API_PORT}/health"
+
 step 8 "Network isolation: an API is NOT reachable without the bff label"
-if probe deny "" curl -s -m 5 "http://${RELEASE}-core-api:3000/health" >/dev/null 2>&1; then
-  ko "an arbitrary pod reaches core-api: NetworkPolicy not enforced"
+if probe deny "" curl -s -m 5 "$API_URL" >/dev/null 2>&1; then
+  ko "an arbitrary pod reaches ${API}: NetworkPolicy not enforced"
 else
   ok "unauthorised traffic blocked"
 fi
+if [ -n "$DENY_LABELS" ]; then
+  if probe deny-bff "$DENY_LABELS" curl -s -m 5 "$API_URL" >/dev/null 2>&1; then
+    ko "a bff pod other than mairie360-bff reaches ${API}: its allowFrom is not enforced"
+  else
+    ok "only mairie360-bff may call ${API}"
+  fi
+fi
 
 step 9 "Network isolation: a bff-labelled pod reaches the API"
-if probe allow "app.kubernetes.io/component=bff" \
-     curl -sf -m 5 "http://${RELEASE}-core-api:3000/health" >/dev/null 2>&1; then
+if probe allow "$ALLOW_LABELS" curl -sf -m 5 "$API_URL" >/dev/null 2>&1; then
   ok "authorised traffic accepted"
 else
-  ko "a bff pod cannot reach core-api (policy too strict, or API down)"
+  ko "a bff pod cannot reach ${API} (policy too strict, or API down)"
 fi
 
 step 10 "Cilium enforces the policies and Hubble records the flows"

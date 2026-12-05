@@ -393,7 +393,9 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   the umbrella sets `[core-api, auth-api]` while the merged platform runs next
   to the old services, see below): each one gets the key, and each enabled one
   fails the render with signing off. `verify.sh` reads the same list from
-  `SIGNING_APIS` (default `core-api auth-api`).
+  `SIGNING_APIS` (default `core-api auth-api` while core-api is deployed,
+  `auth-api` once it is gone; steps 8 and 9 then probe `mairie360-api` from a
+  `mairie360-bff`-labelled pod, `tests/scripts/mair_1240_verify_isolation_test.sh`).
   **Order it was rolled out in, per instance:** seal + paste `publicKey` →
   every API/BFF image verifies EdDSA (API_lib / bffs-lib MAIR-680) →
   `signing.enabled: true` → after `JWT_TIMEOUT`, `JWT_SECRET` dropped. A new
