@@ -92,3 +92,15 @@ commonEnv:
 #       rateLimit: {}          # optional, key by key over `rateLimit` above (business APIs)
 #       env: []                # optional, goes through tpl
 instances: {}
+
+# Init container that holds each API until Postgres accepts connections
+# (pg_isready on the <release>-database service). Same pinned image as the
+# liquibase job's wait-for-db, bumped by Renovate.
+waitForDb:
+  enabled: true
+  image:
+    repository: postgres
+    tag: "18.7-alpine"
+  resources:
+    requests: { memory: "16Mi", cpu: "10m" }
+    limits:   { memory: "64Mi", cpu: "100m" }
