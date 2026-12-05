@@ -488,6 +488,14 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
 - `database` is a StatefulSet with a **headless** governing Service
   (`<release>-database-hl`) plus a client Service (`<release>-database`).
   Credentials come from `<release>-database-secret`.
+  A `startupProbe` gives Postgres 5 minutes (a crash recovery after an unclean
+  stop) before the liveness probe applies, and every probe times out after 5 s;
+  each API waits for Postgres in a `wait-for-db` init container
+  (`APIs.waitForDb`, `pg_isready` with `PGUSER` set: the uid 65532 has no
+  passwd entry, and without a user name `pg_isready` never even tries). The
+  API panics after 30 s without Postgres, and the restart backoff would delay it
+  for minutes once the database is back (dev, after a reboot).
+  `tests/mair_1366_reboot_recovery_test.yaml`.
   **CloudNativePG (`database.cnpg`, off by default).** The same subchart can
   render a CloudNativePG `Cluster` `<release>-database-g<generation>` (official
   `ghcr.io/cloudnative-pg/postgresql` bookworm image), an `ObjectStore` that
