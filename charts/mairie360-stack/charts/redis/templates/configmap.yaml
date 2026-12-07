@@ -69,7 +69,7 @@ data:
       {{- $prefix := include "redis.keyPrefix" (dict "root" $ "role" $role) }}
       {{- $acl := printf "~%s:*%s resetchannels%s -@all" $prefix $shared (ternary (printf " &%s:*" $prefix) "" $pubSub) }}
       {{- range $.Values.aclCommands }}{{ $acl = printf "%s +%s" $acl . }}{{ end }}
-      {{- range $extraCommands }}{{ $acl = printf "%s +%s" $acl . }}{{ end }}
+      {{- range $extraCommands }}{{ if not (has . $.Values.aclCommands) }}{{ $acl = printf "%s +%s" $acl . }}{{ end }}{{ end }}
       {{- if $pubSub }}{{ $acl = printf "%s +publish +subscribe" $acl }}{{ end }}
       {{- if has $role (include "redis.optionalRoles" $ | fromYamlArray) }}
       if [ -n "${{ "{" }}{{ include "redis.roleEnvVar" $role }}:-{{ "}" }}" ]; then
