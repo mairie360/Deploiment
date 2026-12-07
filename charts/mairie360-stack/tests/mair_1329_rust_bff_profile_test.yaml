@@ -1,0 +1,69 @@
+suite: the Rust BFF gets no Node.js variable and its own sizing (MAIR-1329)
+templates: [charts/BFFs/templates/deployment.yaml]
+tests:
+  - it: MAIR-1329 the single BFF of dev gets no NODE_* variable
+    values:
+      - ../../../clusters/mairie360/instances/dev/values.yaml
+    documentSelector:
+      path: metadata.name
+      value: RELEASE-NAME-mairie360-bff
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: NODE_OPTIONS, value: "--max-old-space-size=200" }
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: NODE_ENV, value: "production" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: PORT, value: "4009" }
+
+  - it: MAIR-1329 the single BFF of dev is sized for a Rust binary
+    values:
+      - ../../../clusters/mairie360/instances/dev/values.yaml
+    documentSelector:
+      path: metadata.name
+      value: RELEASE-NAME-mairie360-bff
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests: { memory: "32Mi", cpu: "20m" }
+            limits: { memory: "128Mi", cpu: "500m" }
+
+  - it: MAIR-1329 a Node.js BFF keeps its Node variables and the shared BFF sizing
+    values:
+      - ../../../clusters/mairie360/instances/dev/values.yaml
+    set:
+      BFFs.instances.user-bff.enabled: true
+      BFFs.instances.user-bff.port: 4000
+      BFFs.instances.user-bff.image.repository: ghcr.io/mairie360/bff-user
+      BFFs.instances.user-bff.image.tag: "1.0.0"
+    documentSelector:
+      path: metadata.name
+      value: RELEASE-NAME-user-bff
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: NODE_OPTIONS, value: "--max-old-space-size=200" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: NODE_ENV, value: "production" }
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 192Mi
+
+  - it: MAIR-1329 the Node.js profile of the chart is unchanged for the Node BFFs
+    values:
+      - ../../../clusters/_base/prod.yaml
+      - ../../../clusters/client-example/instances/prod/values.yaml
+    documentSelector:
+      path: metadata.name
+      value: RELEASE-NAME-user-bff
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: NODE_OPTIONS, value: "--max-old-space-size=200" }
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 512Mi
