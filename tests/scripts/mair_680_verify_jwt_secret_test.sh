@@ -5,6 +5,8 @@
 # branch). A fake kubectl answers the deployments/statefulsets read from
 # $WORKLOADS: fail, leak (a JWT_SECRET env entry) or clean.
 set -uo pipefail
+# No pause between the tries of the Redis probe of step 6 (MAIR-1360).
+export VERIFY_RETRY_DELAY=0
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
