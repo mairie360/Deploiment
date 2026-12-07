@@ -54,8 +54,10 @@ class CheckComplianceTest(unittest.TestCase):
         docs = self.rendered.split("\n---\n")
         for i, doc in enumerate(docs):
             if "kind: NetworkPolicy" in doc and "-default-deny\n" in doc:
-                self.assertTrue(doc.endswith("    - Ingress\n    - Egress"))
-                docs[i] = doc[: -len("\n    - Egress")]
+                # Helm versions differ on the trailing newline of a document.
+                body = doc.rstrip("\n")
+                self.assertTrue(body.endswith("    - Ingress\n    - Egress"))
+                docs[i] = body[: -len("\n    - Egress")] + doc[len(body):]
         with open(self.file, "w", encoding="utf-8") as handle:
             handle.write("\n---\n".join(docs))
 
