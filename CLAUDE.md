@@ -667,6 +667,14 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   `masking-patterns.yaml`: change both together. `observability.cockpit.logsEndpoint`
   turns on the logs pipeline. Container stdout is not collected yet: only OTLP
   logs go through the masking. `tests/compliance_service_test.yaml`.
+  The erasure of an account goes through it: compliance-api requires
+  `COMPLIANCE_API_TOKEN` (`<release>-app-secrets`, optional key, generated once
+  by `scripts/seal-secrets.sh` like `INTERNAL_API_TOKEN`) and every API of
+  `global.compliance.callers` gets the same token plus `COMPLIANCE_API_URL`,
+  only while `global.compliance.enabled`. mairie360-api refuses to start
+  without both, so an instance running it needs the compliance service on
+  and a re-seal first. `tests/mair_1314_compliance_token_test.yaml`,
+  `tests/scripts/mair_1314_seal_compliance_token_test.sh`.
 - **Sync waves**: `-2` NetworkPolicies → `-1` Secrets/ConfigMaps/RBAC → `0`
   data (Postgres, Redis) → `1` migrations, the backup
   CronJob, the retention CronJob and the collector → `2` APIs →
