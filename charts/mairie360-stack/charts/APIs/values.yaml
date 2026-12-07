@@ -71,6 +71,11 @@ rateLimit:
   perInstance:
     elearning-api: { perSecond: 50, burst: 100 }
 
+# Refuse session tokens without a `sid` claim (JWT_REQUIRE_SESSION, API_lib): such a
+# token cannot be revoked. Off by default so that test stacks keep their hand-forged
+# tokens; staging and prod turn it on.
+requireSession: false
+
 # Environment variables shared by every API (on top of the ones the chart
 # injects: DB_*, DB_POOL_*, REDIS_*, JWT_PUBLIC_KEY).
 commonEnv:
