@@ -115,8 +115,14 @@ TRUST_PROXY itself in its `env` (no duplicate env entry).
 - name: TRUST_PROXY
   value: {{ prepend $trusted "loopback" | join ", " | quote }}
 {{- end }}
+{{- /*
+commonEnv holds the Node.js variables (NODE_ENV, NODE_OPTIONS): an instance
+declared `runtime: rust` (the single BFF) gets none of them.
+*/}}
+{{- if ne ($instance.runtime | default "node") "rust" }}
 {{- with $.root.Values.commonEnv }}
 {{ toYaml . }}
+{{- end }}
 {{- end }}
 {{- $g := $.root.Values.global | default dict }}
 {{- /* MAIR-825: BFF_Dashboard shows the commune of the mairie (`communeName` of
