@@ -847,6 +847,10 @@ and maintaining a parallel Kind topology is what produced the earlier
   trimmed mairie name, and nothing while it is empty (the fronts then hide the block instead of the
   library's sample « Saint-André »). Fill `global.legal.mairie.name` per instance to show it.
   `tests/mair_1109_commune_name_test.yaml`.
+- **The fronts get `JWT_PUBLIC_KEY` (MAIR-1293).** `fronts.commonEnv` gives every front `global.jwt.publicKey`:
+  the single front verifies the access cookie's EdDSA signature before trusting it (503 without a usable key) and
+  reads the shell's role from the verified claims only. No front ever gets `JWT_PRIVATE_KEY`.
+  `tests/mair_1293_front_public_key_test.yaml`.
 - **`APP_VERSION` of the fronts is the image tag (MAIR-844).** `fronts.appVersion` gives every front its
   instance's `image.tag` (footer version of the V2 shell, read at request time); a `commonEnv` or instance
   `env` entry of the same name wins and the generated one is not rendered. The shell's commune name is the
