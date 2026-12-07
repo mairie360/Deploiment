@@ -146,6 +146,10 @@ database:
   resources:
     requests: { memory: "96Mi", cpu: "100m" }
     limits:   { memory: "384Mi", cpu: "1000m" }
+  # auth-api + mairie360-api, 5 pool connections each, + ~10 for Liquibase,
+  # backups, restore test, exporter and superuser slots.
+  postgresql:
+    maxConnections: 20
 
 redis:
   secret:
