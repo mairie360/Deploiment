@@ -156,6 +156,10 @@ not parse"), scripts/verify.sh checks it on the cluster. MAIR-531.
 {{- include "apis.rateLimitEnv" . }}
 {{- include "apis.otelEnv" . }}
 {{- include "apis.complianceEnv" . }}
+{{- if .root.Values.requireSession }}
+- name: JWT_REQUIRE_SESSION
+  value: "true"
+{{- end }}
 {{- with .root.Values.commonEnv }}
 {{ toYaml . }}
 {{- end }}

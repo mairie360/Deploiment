@@ -145,6 +145,8 @@ backup:
     region: "fr-par"
 
 APIs:
+  # Every session token carries a revocable `sid` (MAIR-1292): refuse the others.
+  requireSession: true
   # MAIR-565: mirrors prod's warm pool at a lower maximum.
   dbPool:
     minConnections: 2
