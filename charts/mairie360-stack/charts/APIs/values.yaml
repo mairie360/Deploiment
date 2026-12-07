@@ -100,7 +100,7 @@ waitForDb:
   enabled: true
   image:
     repository: postgres
-    tag: "18.7-alpine"
+    tag: "19.0-alpine"
   resources:
     requests: { memory: "16Mi", cpu: "10m" }
     limits:   { memory: "64Mi", cpu: "100m" }
