@@ -1,0 +1,51 @@
+{{- /*
+External destinations, opened by DNS name (Cilium only).
+
+With global.networkPolicy.egressDefaultDeny, a pod reaches nothing outside
+its namespace but the cluster DNS. The services the platform depends on
+(Resend, Scaleway Object Storage and Key Manager) publish no fixed address
+range, so they cannot be opened with egressAllowCIDRs: each entry of
+global.networkPolicy.egressFQDNs becomes one CiliumNetworkPolicy that lets
+the pods of its `selector` reach its `fqdns` on its `ports`, and nothing
+else. Cilium learns the addresses from the DNS answers, so the same policy
+sends the pods' DNS through its proxy (any name may be resolved, only the
+listed ones may be reached). A name holding `*` is a pattern.
+
+Every name must belong to a subprocessor of compliance/<org>/subprocessors.yaml
+(scripts/check-compliance.py). The collector's own destinations (Cockpit, the
+kubelet) are in the observability subchart, read from its endpoints.
+*/ -}}
+{{- if and .Values.global.networkPolicy.enabled .Values.global.networkPolicy.egressDefaultDeny }}
+{{- range .Values.global.networkPolicy.egressFQDNs }}
+{{- if not .fqdns }}{{ fail (printf "global.networkPolicy.egressFQDNs %s: fqdns must not be empty" .name) }}{{ end }}
+{{- if not .ports }}{{ fail (printf "global.networkPolicy.egressFQDNs %s: ports must not be empty" .name) }}{{ end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "mairie360.fullname" $ }}-egress-{{ required "global.networkPolicy.egressFQDNs: every entry needs a name" .name }}
+  labels:
+    {{- include "mairie360.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  endpointSelector:
+    {{- required (printf "global.networkPolicy.egressFQDNs %s: selector is required" .name) .selector | toYaml | nindent 4 }}
+  egress:
+    {{- include "mairie360.egressDnsRule" $ | nindent 4 }}
+    - toFQDNs:
+        {{- range .fqdns }}
+        {{- if contains "*" . }}
+        - matchPattern: {{ . | quote }}
+        {{- else }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+        {{- end }}
+      toPorts:
+        - ports:
+            {{- range .ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+{{- end }}
+{{- end }}

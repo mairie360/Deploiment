@@ -23,6 +23,7 @@ tests:
 
   - it: denies ingress by default
     templates: [templates/network-policy.yaml]
+    documentIndex: 0
     asserts:
       - equal:
           path: spec.podSelector

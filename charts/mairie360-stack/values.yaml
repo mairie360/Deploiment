@@ -53,13 +53,47 @@ global:
     # NB : sur Kind, le CNI par défaut ignore les NetworkPolicy. Sur k3s
     # elles sont appliquées.
     enabled: true
-    # Interdit aussi le trafic SORTANT non autorisé. Désactivé par défaut
-    # car core-api (Resend), elearning-api
-    # (Scaleway Object Storage, s3.<region>.scw.cloud) et le CronJob backup
-    # (bucket S3) ont besoin d'Internet ; à activer une fois ces destinations
-    # déclarées dans `egressAllowCIDRs`.
-    egressDefaultDeny: false
+    # Also denies OUTBOUND traffic not explicitly allowed: a pod reaches its
+    # namespace and the cluster DNS, plus the names of `egressFQDNs` (Cilium
+    # toFQDNs, templates/egress-fqdn-policy.yaml) and the addresses of
+    # `egressAllowCIDRs`. Needs the Cilium CNI (every machine runs it).
+    egressDefaultDeny: true
     egressAllowCIDRs: []
+    # Components that get no egress at all, not even DNS: they never open a
+    # connection (CloudNativePG pods, which do, get their own policy).
+    egressDeniedComponents: [database, cache]
+    # External services reached by name (no published address range). Every
+    # name must belong to a subprocessor of compliance/<org>/subprocessors.yaml.
+    # Helm replaces lists: an instance changing one entry repeats them all.
+    egressFQDNs:
+      # Transactional e-mails (SMTP or HTTP API).
+      - name: resend
+        selector:
+          matchExpressions:
+            - { key: app, operator: In, values: [core-api, auth-api, mairie360-api, compliance-api] }
+        fqdns: [smtp.resend.com, api.resend.com]
+        ports: [443, 465, 587]
+      # E-learning attachments (path or virtual-hosted bucket addressing).
+      - name: object-storage
+        selector:
+          matchExpressions:
+            - { key: app, operator: In, values: [elearning-api, mairie360-api, compliance-api] }
+        fqdns: [s3.fr-par.scw.cloud, "*.s3.fr-par.scw.cloud"]
+        ports: [443]
+      # Backups (restic) and the per-user keys of sealed backups (Key Manager).
+      - name: backup
+        selector:
+          matchLabels:
+            app.kubernetes.io/component: backup
+        fqdns: [s3.fr-par.scw.cloud, "*.s3.fr-par.scw.cloud", api.scaleway.com]
+        ports: [443]
+      # Per-user keys of the erasure (Key Manager).
+      - name: key-manager
+        selector:
+          matchLabels:
+            app: compliance-api
+        fqdns: [api.scaleway.com]
+        ports: [443]
     # Cilium only. Mirrors the HTTP hops (fronts -> bffs, bffs -> apis) as
     # CiliumNetworkPolicies with an L7 rule so that Hubble records method,
     # path and status code of every request (`hubble observe --protocol http`,

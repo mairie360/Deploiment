@@ -72,9 +72,9 @@ global:
   ingressController: "traefik"
   networkPolicy:
     enabled: true
-    # Passer à true une fois les destinations externes connues et déclarées
-    # dans egressAllowCIDRs.
-    egressDefaultDeny: false
+    # Outbound traffic denied but for the namespace, the cluster DNS and the
+    # names of global.networkPolicy.egressFQDNs (chart defaults).
+    egressDefaultDeny: true
 
 # Secrets fournis par SealedSecret (secrets.yaml, généré par
 # scripts/seal-secrets.sh mairie360 staging). Jamais de valeur en clair ici.

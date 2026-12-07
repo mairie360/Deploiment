@@ -81,3 +81,33 @@ spec:
           port: 5432
 {{- end }}
 {{- end }}
+{{- $np := (.Values.global).networkPolicy | default dict }}
+{{- if and .Values.cnpg.enabled $np.enabled $np.egressDefaultDeny }}
+---
+# The database component gets no egress (global.networkPolicy.egressDeniedComponents),
+# but a CloudNativePG instance talks to the API server (its instance manager)
+# and, with backups on, archives to the bucket of cnpg.backup.s3.endpoint.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-database-cnpg-egress
+  labels:
+    {{- include "database.cnpgLabels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  endpointSelector:
+    matchExpressions:
+      - { key: cnpg.io/cluster, operator: Exists }
+  egress:
+    - toEntities: [kube-apiserver]
+    {{- if .Values.cnpg.backup.enabled }}
+    {{- include "mairie360.egressDnsRule" . | nindent 4 }}
+    - toFQDNs:
+        - matchName: {{ (urlParse .Values.cnpg.backup.s3.endpoint).hostname | quote }}
+        - matchPattern: {{ printf "*.%s" (urlParse .Values.cnpg.backup.s3.endpoint).hostname | quote }}
+      toPorts:
+        - ports:
+            - { port: "443", protocol: TCP }
+    {{- end }}
+{{- end }}
