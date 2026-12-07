@@ -414,6 +414,13 @@ ingress:
     # The APIs and BFFs ping every 15 s and the BFF ends an SSE stream after
     # 5 min, so this only cuts a dead peer.
     timeoutSeconds: 3600
+    # Handshakes per minute and per client address on these routes, and the
+    # burst allowed above it (Traefik rateLimit Middleware, nginx limit-rpm +
+    # limit-burst-multiplier). A browser opens one socket per tab and
+    # reconnects with a backoff; 0 turns the limit off.
+    rateLimit:
+      perMinute: 30
+      burst: 20
     # Extra annotations of the WebSocket Ingress only (ingress.annotations
     # are not copied: they may attach a buffering middleware again).
     annotations: {}

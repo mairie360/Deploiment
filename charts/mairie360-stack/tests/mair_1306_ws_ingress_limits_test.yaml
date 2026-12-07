@@ -1,0 +1,93 @@
+suite: "MAIR-1306: WebSocket handshake limits at the ingress, client IP for the single front"
+# Every handshake on /ws costs the front an upstream connection to the BFF: the
+# WebSocket Ingress limits the handshake rate per client address, and the
+# single front gets TRUST_INGRESS_IP_HEADERS so that its relay can cap the
+# sockets of each agent (its own per-client cap needs the ingress X-Real-IP).
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+release:
+  name: r
+  namespace: mairie360-dev
+tests:
+  - it: traefik rate-limits the handshakes per client, 30 a minute with a burst of 20
+    templates: [templates/websocket-rate-limit.yaml]
+    set:
+      global.ingressController: traefik
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Middleware
+      - equal:
+          path: metadata.name
+          value: r-mairie360-stack-websocket-rate
+      - equal:
+          path: spec.rateLimit
+          value:
+            average: 30
+            period: 1m
+            burst: 20
+
+  - it: the WebSocket Ingress uses that Middleware, and only it (no buffering)
+    templates: [templates/websocket-ingress.yaml]
+    set:
+      global.ingressController: traefik
+    asserts:
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: mairie360-dev-r-mairie360-stack-websocket-rate@kubernetescrd
+
+  - it: the fronts Ingress is not rate-limited (only the handshakes are)
+    templates: [templates/ingress.yaml]
+    set:
+      global.ingressController: traefik
+    asserts:
+      - notMatchRegex:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          pattern: websocket-rate
+
+  - it: nginx gets the same limit as limit-rpm on the WebSocket Ingress
+    templates: [templates/websocket-ingress.yaml]
+    set:
+      global.ingressController: nginx
+    asserts:
+      - isSubset:
+          path: metadata.annotations
+          content:
+            nginx.ingress.kubernetes.io/limit-rpm: "30"
+            nginx.ingress.kubernetes.io/limit-burst-multiplier: "20"
+
+  - it: perMinute 0 turns the limit off on both controllers
+    templates: [templates/websocket-rate-limit.yaml, templates/websocket-ingress.yaml]
+    set:
+      global.ingressController: traefik
+      ingress.websocket.rateLimit.perMinute: 0
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/websocket-rate-limit.yaml
+      - notExists:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+        template: templates/websocket-ingress.yaml
+
+  - it: no Middleware without a WebSocket route
+    templates: [templates/websocket-rate-limit.yaml]
+    set:
+      global.ingressController: traefik
+      ingress.websocket.paths: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: the single front relays the client IP headers, as login-front does
+    templates: [charts/Fronts/templates/deployment.yaml]
+    documentSelector:
+      path: metadata.name
+      value: r-mairie360-front
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TRUST_INGRESS_IP_HEADERS
+            value: "true"
+          count: 1
