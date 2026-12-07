@@ -74,6 +74,14 @@
               "type": "integer",
               "minimum": 1
             },
+            "rateLimit": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "perMinute": {"type": "integer", "minimum": 0},
+                "burst": {"type": "integer", "minimum": 1}
+              }
+            },
             "annotations": {
               "type": "object"
             }

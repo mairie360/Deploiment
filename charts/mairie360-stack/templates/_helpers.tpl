@@ -72,6 +72,14 @@ Same rule in charts/Fronts/templates/network-policy.yaml.
 {{- end }}
 
 {{/* Name of the Traefik Middleware carrying the request body limit. */}}
+{{/*
+Name of the Traefik rateLimit Middleware of the WebSocket Ingress
+(ingress.websocket.rateLimit, templates/traefik-middlewares.yaml).
+*/}}
+{{- define "mairie360.websocketRateLimitMiddleware" -}}
+{{- printf "%s-websocket-rate" (include "mairie360.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end }}
+
 {{- define "mairie360.ingressBodySizeMiddleware" -}}
 {{- printf "%s-body-size" (include "mairie360.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end }}
@@ -132,12 +140,21 @@ YAML. Unlike mairie360.ingressAnnotations:
 {{- define "mairie360.websocketIngressAnnotations" -}}
 {{- $ws := .Values.ingress.websocket | default dict -}}
 {{- $timeout := toString (int ($ws.timeoutSeconds | default 3600)) -}}
+{{- $rate := $ws.rateLimit | default dict -}}
+{{- $perMinute := int ($rate.perMinute | default 0) -}}
 {{- $annotations := dict -}}
 {{- if eq (include "mairie360.ingressController" .) "traefik" }}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.entrypoints" "websecure" -}}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.tls" "true" -}}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.priority" "1000" -}}
+{{- if gt $perMinute 0 }}
+{{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.middlewares" (printf "%s-%s@kubernetescrd" .Release.Namespace (include "mairie360.websocketRateLimitMiddleware" .)) -}}
+{{- end }}
 {{- else }}
+{{- if gt $perMinute 0 }}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/limit-rpm" (toString $perMinute) -}}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/limit-burst-multiplier" (toString (int ($rate.burst | default 1))) -}}
+{{- end }}
 {{- $_ := set $annotations "nginx.ingress.kubernetes.io/ssl-redirect" "true" -}}
 {{- $_ := set $annotations "nginx.ingress.kubernetes.io/force-ssl-redirect" "true" -}}
 {{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-read-timeout" $timeout -}}

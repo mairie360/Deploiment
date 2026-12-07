@@ -84,8 +84,10 @@ tests:
       Fronts.instances.mairie360-front.enabled: false
       global.ingressController: traefik
     asserts:
-      - notExists:
+      # MAIR-1306: only the handshake rate limit (mair_1306_ws_ingress_limits_test.yaml).
+      - equal:
           path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: mairie360-dev-r-mairie360-stack-websocket-rate@kubernetescrd
 
   - it: the fronts Ingress keeps the body limit Middleware on every other path
     templates: [templates/ingress.yaml]
@@ -174,8 +176,9 @@ tests:
         example.com/extra: "yes"
         traefik.ingress.kubernetes.io/router.tls: "false"
     asserts:
-      - notExists:
+      - equal:
           path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: mairie360-dev-r-mairie360-stack-websocket-rate@kubernetescrd
       - isSubset:
           path: metadata.annotations
           content:
