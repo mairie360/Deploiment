@@ -175,3 +175,23 @@ there, Helm puts the chart's default back into the globals of the subcharts.
 {{- define "mairie360.frontHost" -}}
 {{- (.config | default dict).host | default (.name | lower | replace "-front" "") -}}
 {{- end }}
+
+{{/*
+Egress rule of a CiliumNetworkPolicy opening names (toFQDNs): the pods' DNS
+goes through Cilium's DNS proxy, which learns the addresses of the names
+allowed. Any name may be resolved. Shared with the subcharts (named
+templates are global to a release).
+*/}}
+{{- define "mairie360.egressDnsRule" -}}
+- toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s-app: kube-dns
+  toPorts:
+    - ports:
+        - port: "53"
+          protocol: ANY
+      rules:
+        dns:
+          - matchPattern: "*"
+{{- end -}}

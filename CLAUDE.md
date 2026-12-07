@@ -159,8 +159,9 @@ when the register is incomplete, or when `global.legal` (the legal pages of the 
 subprocessors or recovery objectives (`serviceLevels`), or when `backup.schedule` leaves more than the
 RPO between two backups; for the prod instances it also fails on an
 infrastructure gap (egress not denied by default, backups off or without bucket) unless
-`compliance/<org>/accepted-gaps.yaml` accepts it with its reason (today: egress, DNS-only
-subprocessors; `tests/gdpr_prod_test.yaml` pins backups, retention and default-deny ingress);
+`compliance/<org>/accepted-gaps.yaml` accepts it with its reason (none today: egress was closed by
+MAIR-1300), and on an accepted gap no prod instance has any more; every egress DNS name (`toFQDNs`)
+must belong to a declared subprocessor (`tests/gdpr_prod_test.yaml` pins backups, retention and default-deny ingress);
 decisions without `validated: {date, by}` are warnings
 (`--strict` makes them fail). A period changes in the decision file and in the values together.
 
@@ -696,11 +697,26 @@ ingress-controller ─► fronts ─► bffs ─► apis ─► postgres
 ```
 
 Toggle with `global.networkPolicy.enabled` (false on Kind — its default CNI
-ignores NetworkPolicies; true on k3s). `global.networkPolicy.egressDefaultDeny`
-also locks outbound traffic, but stays off until the external destinations of
-`core-api` (Resend, `smtp.resend.com:587`), `elearning-api` (Scaleway
-Object Storage), the backup CronJob (S3 bucket) and the otel collector (node kubelet
-:10250, Cockpit) are declared in `egressAllowCIDRs`.
+ignores NetworkPolicies; true on k3s). **`global.networkPolicy.egressDefaultDeny`
+also locks outbound traffic, on by default and on every instance (MAIR-1300)**:
+a pod reaches its namespace and the cluster DNS only; the components of
+`egressDeniedComponents` (`database`, `cache`) get no egress at all, not even
+DNS. External services publish no address range, so they are opened **by
+name**: each entry of `global.networkPolicy.egressFQDNs` (`resend`,
+`object-storage`, `backup`, `key-manager`: name, pod `selector`, `fqdns`,
+`ports`) becomes a CiliumNetworkPolicy `toFQDNs` (`templates/egress-fqdn-policy.yaml`;
+the pods' DNS goes through Cilium's proxy, `mairie360.egressDnsRule`). The
+collector's own destinations are derived in the observability subchart: Cockpit
+and the usage export by the hostnames of their endpoints, the kubelet
+(`toEntities: host, remote-node`, 10250), cert-manager / the ingress
+controller by the namespace of their scrape target; kube-state-metrics gets
+the API server; a CloudNativePG instance gets the API server and its backup
+bucket. Helm replaces lists: an instance changing one `egressFQDNs` entry
+repeats them all. Every name must belong to a subprocessor of
+`compliance/<org>/subprocessors.yaml` (`scripts/check-compliance.py`), and
+`egressAllowCIDRs` stays for destinations with a fixed range.
+`tests/mair_1300_egress_default_deny_test.yaml`. The e2e values keep egress open
+(their S3 gateway runs in another namespace).
 
 ### Outbound e-mail (Resend, MAIR-94)
 

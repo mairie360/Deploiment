@@ -10,7 +10,7 @@ configuration does not follow the decisions:
 - the periods the retention CronJob writes into retention_policies (retention.policies);
 - the restic retention of the backup CronJob (backup.retention);
 - every external host of the rendered manifests (URLs, *_HOST variables, SMTP hosts) is a
-  declared subprocessor, every egress CIDR belongs to one;
+  declared subprocessor, every egress CIDR and every egress DNS name (toFQDNs) belongs to one;
 - the register is complete (purpose, legal basis, data, retention, known subprocessors);
 - the legal pages of the fronts (LEGAL_CONFIG, global.legal) show these periods,
   subprocessors and recovery objectives;
@@ -18,7 +18,7 @@ configuration does not follow the decisions:
 - technical logs at most their maximum (1 year), files well formed;
 - infrastructure of the prod instances (MAIR-293): backups on with a bucket, egress restricted.
   An infrastructure gap fails unless compliance/<org>/accepted-gaps.yaml accepts it with its
-  reason (tracked, never silent).
+  reason (tracked, never silent); an accepted gap no prod instance has any more fails too.
 
 Decisions without `validated` are proposals of Mairie 360: reported as pending, blocking with
 --strict. Usage: scripts/check-compliance.py [--strict] [--org <org>] [--rendered <org>/<env>=<file>]
@@ -179,6 +179,22 @@ def egress_cidrs(docs):
                 cidrs.update(rule.get("toCIDR", []) or [])
                 cidrs.update(c.get("cidr") for c in rule.get("toCIDRSet", []) or [] if c.get("cidr"))
     return cidrs
+
+
+def egress_fqdns(docs):
+    """Names and patterns the CiliumNetworkPolicies open (toFQDNs)."""
+    names = set()
+    for doc in docs:
+        if doc.get("kind") == "CiliumNetworkPolicy":
+            for rule in (doc.get("spec") or {}).get("egress", []) or []:
+                for entry in rule.get("toFQDNs", []) or []:
+                    names.update(v.lower() for v in (entry.get("matchName"), entry.get("matchPattern")) if v)
+    return names
+
+
+def fqdn_declared(name, patterns):
+    """A name or pattern is declared when a subprocessor host pattern covers it."""
+    return any(name == p.lower() or fnmatch.fnmatch(name, p.lower()) for p in patterns)
 
 
 def infrastructure_gaps(docs):
@@ -360,6 +376,7 @@ def check_org(org, report, rendered):
                 accepted[gap_id] = entry
                 report.unvalidated(f"compliance/{org}/accepted-gaps.yaml {gap_id}", entry)
 
+    used_gaps, checked_prod = set(), False
     for env in retention.get("applies_to") or []:
         label = f"clusters/{org}/instances/{env}"
         key = f"{org}/{env}"
@@ -408,12 +425,21 @@ def check_org(org, report, rendered):
                 report.error(label, f"external host {host} is not a declared subprocessor (subprocessors.yaml)")
         for cidr in sorted(egress_cidrs(docs) - declared_cidrs):
             report.error(label, f"egress rule to {cidr} belongs to no declared subprocessor")
+        for name in sorted(egress_fqdns(docs)):
+            if not fqdn_declared(name, patterns):
+                report.error(label, f"egress rule to {name} belongs to no declared subprocessor (subprocessors.yaml)")
         if env == "prod":
+            checked_prod = True
             for gap_id, message in infrastructure_gaps(docs):
+                used_gaps.add(gap_id)
                 if gap_id in accepted:
                     report.accepted.append(f"{label}: {gap_id} ({accepted[gap_id]['reason']})")
                 else:
                     report.error(label, f"{gap_id}: {message} (fix it, or accept it in accepted-gaps.yaml with its reason)")
+    # An accepted gap that is fixed must leave the file, or it would hide its return.
+    if checked_prod:
+        for gap_id in sorted(set(accepted) - used_gaps):
+            report.error(f"compliance/{org}/accepted-gaps.yaml", f"{gap_id} is accepted but no prod instance has it any more: remove the entry")
 
 
 def main(argv=None):

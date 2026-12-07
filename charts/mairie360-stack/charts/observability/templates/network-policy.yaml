@@ -1,9 +1,7 @@
 {{- if and (include "observability.enabled" .) (((.Values.global).networkPolicy).enabled) }}
 # Only the APIs, and the backup CronJob reporting its success (MAIR-622), send
-# OTLP to the collector. Its own outbound traffic (kubelet
-# :10250 on the node, Cockpit on 443) is unrestricted while
-# global.networkPolicy.egressDefaultDeny is off; turning that on requires
-# adding the node IP and Cockpit's addresses to egressAllowCIDRs.
+# OTLP to the collector. Its own outbound traffic is opened below when
+# global.networkPolicy.egressDefaultDeny is on.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -29,4 +27,101 @@ spec:
       ports:
         - { protocol: TCP, port: 4317 }
         - { protocol: TCP, port: 4318 }
+{{- end }}
+{{- if and (include "observability.enabled" .) (((.Values.global).networkPolicy).enabled) (((.Values.global).networkPolicy).egressDefaultDeny) }}
+{{- /* Hosts the collector pushes to: read from its endpoints, so a new
+     Cockpit data source or the usage export opens itself. */}}
+{{- $hosts := list }}
+{{- range (list .Values.cockpit.metricsEndpoint .Values.cockpit.tracesEndpoint .Values.cockpit.logsEndpoint) }}
+{{- if . }}{{ $hosts = append $hosts (urlParse .).hostname }}{{ end }}
+{{- end }}
+{{- if and .Values.usage.enabled .Values.usage.export.enabled .Values.usage.export.endpoint }}
+{{- $hosts = append $hosts (urlParse .Values.usage.export.endpoint).hostname }}
+{{- end }}
+{{- /* Scrape targets in other namespaces (<service>.<namespace>.svc:<port>). */}}
+{{- $targets := list }}
+{{- if .Values.certManager.enabled }}{{ $targets = append $targets .Values.certManager.target }}{{ end }}
+{{- if include "observability.ingressMetrics" . }}{{ $targets = append $targets .Values.ingressMetrics.target }}{{ end }}
+{{- if $targets }}
+---
+# The collector scrapes cert-manager and the ingress controller in their
+# own namespaces.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "observability.fullname" . }}-egress-scrape
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: telemetry
+  policyTypes:
+    - Egress
+  egress:
+    {{- range $targets }}
+    {{- $hostPort := splitList ":" . }}
+    {{- $parts := splitList "." (first $hostPort) }}
+    {{- if or (ne (len $hostPort) 2) (lt (len $parts) 2) }}{{ fail (printf "observability scrape target %q must be <service>.<namespace>.svc:<port>" .) }}{{ end }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ index $parts 1 }}
+      ports:
+        - { protocol: TCP, port: {{ last $hostPort | int }} }
+    {{- end }}
+{{- end }}
+{{- if or $hosts .Values.kubeletStats.enabled }}
+---
+# Cockpit (by name, from the endpoints) and the node's kubelet.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "observability.fullname" . }}-egress
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/component: telemetry
+  egress:
+    {{- if $hosts }}
+    {{- include "mairie360.egressDnsRule" . | nindent 4 }}
+    - toFQDNs:
+        {{- range $hosts | uniq }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+      toPorts:
+        - ports:
+            - { port: "443", protocol: TCP }
+    {{- end }}
+    {{- if .Values.kubeletStats.enabled }}
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports:
+            - { port: "10250", protocol: TCP }
+    {{- end }}
+{{- end }}
+{{- if .Values.kubeStateMetrics.enabled }}
+---
+# kube-state-metrics watches the API server.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "observability.ksmName" . }}-egress
+  labels:
+    {{- include "observability.ksmLabels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "observability.ksmSelectorLabels" . | nindent 6 }}
+  egress:
+    - toEntities: [kube-apiserver]
+{{- end }}
 {{- end }}

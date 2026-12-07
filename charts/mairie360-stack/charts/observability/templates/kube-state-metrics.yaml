@@ -3,7 +3,7 @@
 {{- $name := include "observability.ksmName" . }}
 # Kube-state-metrics, limited to this instance's namespace, scraped
 # by the collector (receiver prometheus/cluster). Its API server traffic is
-# outbound, unrestricted while global.networkPolicy.egressDefaultDeny is off.
+# opened by network-policy.yaml when egress is denied by default.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

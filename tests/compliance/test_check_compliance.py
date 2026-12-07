@@ -49,6 +49,21 @@ class CheckComplianceTest(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text.replace(old, new))
 
+    def open_egress(self):
+        """The rendered prod as if egress were not denied by default (default-deny without Egress)."""
+        docs = self.rendered.split("\n---\n")
+        for i, doc in enumerate(docs):
+            if "kind: NetworkPolicy" in doc and "-default-deny\n" in doc:
+                self.assertTrue(doc.endswith("    - Ingress\n    - Egress"))
+                docs[i] = doc[: -len("\n    - Egress")]
+        with open(self.file, "w", encoding="utf-8") as handle:
+            handle.write("\n---\n".join(docs))
+
+    def accept(self, *gap_ids):
+        path = os.path.join(self.root, "compliance", "mairie360", "accepted-gaps.yaml")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("version: 1\ngaps:\n" + "".join(f"  {g}:\n    reason: test\n" for g in gap_ids))
+
     def run_check(self, strict=False):
         report = check.Report(strict)
         check.check_org("mairie360", report, {"mairie360/prod": self.file})
@@ -109,8 +124,10 @@ class CheckComplianceTest(unittest.TestCase):
         self.assertIsNone(check.backup_gap_hours("0 1-5 * * *"))
 
     def test_an_undeclared_external_host_fails(self):
-        self.edit("subprocessors.yaml", "hosts: [s3.fr-par.scw.cloud, api.scaleway.com]", "hosts: [api.scaleway.com]")
-        self.assertIn("external host s3.fr-par.scw.cloud is not a declared subprocessor", " ".join(self.run_check().errors))
+        self.edit("subprocessors.yaml", 'hosts: [s3.fr-par.scw.cloud, "*.s3.fr-par.scw.cloud", api.scaleway.com]', "hosts: [api.scaleway.com]")
+        errors = " ".join(self.run_check().errors)
+        self.assertIn("external host s3.fr-par.scw.cloud is not a declared subprocessor", errors)
+        self.assertIn("egress rule to *.s3.fr-par.scw.cloud belongs to no declared subprocessor", errors)
 
     def test_technical_logs_are_at_most_one_year(self):
         self.edit("retention.yaml", 'period: "1 year"\n  maximum: "1 year"', 'period: "2 years"\n  maximum: "2 years"')
@@ -126,20 +143,41 @@ class CheckComplianceTest(unittest.TestCase):
         self.assertIn("duplicate key 'sessions'", " ".join(self.run_check().errors))
 
     def test_a_gap_accepted_twice_fails(self):
-        path = os.path.join(self.root, "compliance", "mairie360", "accepted-gaps.yaml")
-        text = open(path, encoding="utf-8").read()
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(text + "  egress-not-restricted:\n    reason: again\n")
+        self.accept("egress-not-restricted", "egress-not-restricted")
         self.assertIn("duplicate key 'egress-not-restricted'", " ".join(self.run_check().errors))
 
     def test_an_infrastructure_gap_fails_unless_accepted(self):
-        os.remove(os.path.join(self.root, "compliance", "mairie360", "accepted-gaps.yaml"))
+        self.open_egress()
         self.assertIn("egress-not-restricted", " ".join(self.run_check().errors))
 
     def test_an_accepted_gap_is_reported_not_failed(self):
+        self.open_egress()
+        self.accept("egress-not-restricted")
         report = self.run_check()
         self.assertEqual(report.errors, [])
         self.assertIn("egress-not-restricted", " ".join(report.accepted))
+
+    def test_mair_1300_prod_denies_egress_without_accepted_gap(self):
+        report = self.run_check()
+        self.assertEqual(report.errors, [])
+        self.assertEqual(report.accepted, [])
+        self.assertEqual(check.infrastructure_gaps(check.documents(self.rendered)), [])
+
+    def test_mair_1300_a_fixed_gap_left_accepted_fails(self):
+        self.accept("egress-not-restricted")
+        self.assertIn("egress-not-restricted is accepted but no prod instance has it any more", " ".join(self.run_check().errors))
+
+    def test_mair_1300_every_egress_name_is_a_declared_subprocessor(self):
+        self.assertTrue({"smtp.resend.com", "api.resend.com", "s3.fr-par.scw.cloud", "*.s3.fr-par.scw.cloud", "api.scaleway.com"}
+                        <= check.egress_fqdns(check.documents(self.rendered)))
+        self.edit("subprocessors.yaml", "hosts: [smtp.resend.com, api.resend.com]", "hosts: [smtp.resend.com]")
+        self.assertIn("egress rule to api.resend.com belongs to no declared subprocessor", " ".join(self.run_check().errors))
+
+    def test_mair_1300_an_egress_pattern_needs_a_pattern_covering_it(self):
+        self.assertTrue(check.fqdn_declared("*.s3.fr-par.scw.cloud", ["*.s3.fr-par.scw.cloud"]))
+        self.assertTrue(check.fqdn_declared("x.metrics.cockpit.fr-par.scw.cloud", ["*.cockpit.fr-par.scw.cloud"]))
+        self.assertFalse(check.fqdn_declared("*.s3.fr-par.scw.cloud", ["s3.fr-par.scw.cloud"]))
+        self.assertFalse(check.fqdn_declared("*", ["*.cockpit.fr-par.scw.cloud"]))
 
     def test_infrastructure_gaps_of_the_manifests(self):
         deny = {"kind": "NetworkPolicy", "metadata": {"name": "r-default-deny"}, "spec": {"policyTypes": ["Ingress", "Egress"]}}

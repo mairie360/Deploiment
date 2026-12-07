@@ -31,7 +31,10 @@ spec:
     {{- end }}
 {{- if .Values.global.networkPolicy.egressDefaultDeny }}
 ---
-# Avec un default-deny en sortie, le DNS est la première chose qui casse.
+# With egress denied by default, DNS is the first thing to break. The
+# components of egressDeniedComponents (Postgres, Redis) get nothing at all,
+# not even DNS: they never open a connection. External destinations are
+# opened by name in templates/egress-fqdn-policy.yaml (Cilium toFQDNs).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -41,11 +44,19 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
 spec:
+  {{- with .Values.global.networkPolicy.egressDeniedComponents }}
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: NotIn
+        values: {{ toJson . }}
+  {{- else }}
   podSelector: {}
+  {{- end }}
   policyTypes:
     - Egress
   egress:
-    # DNS du cluster
+    # Cluster DNS
     - to:
         - namespaceSelector:
             matchLabels:
@@ -56,11 +67,11 @@ spec:
       ports:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
-    # Tout le namespace applicatif (les flux entrants sont déjà filtrés)
+    # The whole application namespace (inbound flows are filtered already)
     - to:
         - podSelector: {}
     {{- with .Values.global.networkPolicy.egressAllowCIDRs }}
-    # Destinations externes déclarées (SMTP, S3…)
+    # External destinations declared by address
     - to:
         {{- range . }}
         - ipBlock:
