@@ -27,6 +27,11 @@ global:
     signing:
       enabled: true
   domain: "e2e.invalid"
+  # TLS to Postgres as on a real instance: cert-manager is installed before
+  # the chart (ingress stack), every client verifies the server certificate.
+  database:
+    tls:
+      enabled: true
   # Every image used here is public.
   imagePullSecret: ""
   # Traefik, installed by run.sh from bootstrap/addons/traefik: the

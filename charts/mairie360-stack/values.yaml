@@ -247,6 +247,21 @@ global:
     # their instances are deployed.
     roles: ["core-api", "project-api", "calendar-api", "message-api", "elearning-api",
             "mairie360-api", "auth-api"]
+    # Login roles of the Postgres exporter and of the retention CronJob
+    # (metrics_exporter, retention_job, created by Devops/Database), instead
+    # of the superuser. Their passwords are the METRICS_EXPORTER_PASSWORD and
+    # RETENTION_JOB_PASSWORD keys of <release>-database-secret, passed to the
+    # migration too. Turn on per instance once its Liquibase image creates
+    # the roles and scripts/seal-secrets.sh sealed both keys.
+    maintenanceRoles: false
+    # TLS between every client and Postgres: the database chart issues the
+    # server certificate from an internal CA of the namespace (cert-manager
+    # Issuers), Postgres only accepts TLS from the pods (hostssl), and every
+    # client verifies the server name (verify-full) with the CA alone. Turn on
+    # per instance once every API image deployed there speaks TLS (sqlx
+    # tls-rustls, mairie360_api_lib since 2026-09).
+    tls:
+      enabled: false
 
   # Per-instance values that the shared clusters/_base/<env>.yaml references
   # inside env lists (MAIR-414), since a list cannot be partly overridden:

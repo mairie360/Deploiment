@@ -29,18 +29,27 @@ spec:
           imagePullPolicy: {{ $pe.image.pullPolicy }}
           args: ["--web.listen-address=:9187"]
           env:
+            {{- if include "mairie360.maintenanceRoles" . }}
+            # metrics_exporter: member of pg_monitor, no table of the schema.
+            - name: DATA_SOURCE_USER
+              value: metrics_exporter
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef: { name: {{ include "observability.databaseSecretName" . }}, key: METRICS_EXPORTER_PASSWORD }
+            {{- else }}
             - name: DATA_SOURCE_USER
               valueFrom:
                 secretKeyRef: { name: {{ include "observability.databaseSecretName" . }}, key: POSTGRES_USER }
             - name: DATA_SOURCE_PASS
               valueFrom:
                 secretKeyRef: { name: {{ include "observability.databaseSecretName" . }}, key: POSTGRES_PASSWORD }
+            {{- end }}
             - name: POSTGRES_DB
               valueFrom:
                 secretKeyRef: { name: {{ include "observability.databaseSecretName" . }}, key: POSTGRES_DB }
             # In-cluster hop to the database Service, as the other clients.
             - name: DATA_SOURCE_URI
-              value: {{ printf "%s-database:5432/$(POSTGRES_DB)?sslmode=disable" .Release.Name | quote }}
+              value: {{ printf "%s-database:5432/$(POSTGRES_DB)?%s" .Release.Name (include "mairie360.dbTlsUrlParams" . | default "sslmode=disable") | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -62,6 +71,12 @@ spec:
             periodSeconds: 10
           resources:
             {{- toYaml $pe.podResources | nindent 12 }}
+          {{- if include "mairie360.dbTls" . }}
+          volumeMounts:
+            {{- with (include "mairie360.dbTlsVolumeMount" . | trim) }}{{ . | nindent 12 }}{{- end }}
+      volumes:
+        {{- with (include "mairie360.dbTlsVolume" . | trim) }}{{ . | nindent 8 }}{{- end }}
+          {{- end }}
 ---
 apiVersion: v1
 kind: Service

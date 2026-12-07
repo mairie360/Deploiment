@@ -53,8 +53,8 @@ spec:
               # fn_apply_retention_policies() creates the next access_logs
               # partitions and applies every retention_policies row
               # (Devops/Database, MAIR-236). SECURITY DEFINER + REVOKE ALL
-              # FROM PUBLIC: only the superuser this Job authenticates as
-              # can call it.
+              # FROM PUBLIC: only the superuser, or the retention_job role
+              # with global.database.maintenanceRoles, can call it.
               command: ["sh", "-c"]
               args:
                 - |
@@ -74,4 +74,10 @@ spec:
                   SQL
               resources:
                 {{- toYaml .Values.resources | nindent 16 }}
+              {{- if include "mairie360.dbTls" . }}
+              volumeMounts:
+                {{- with (include "mairie360.dbTlsVolumeMount" . | trim) }}{{ . | nindent 16 }}{{- end }}
+          volumes:
+            {{- with (include "mairie360.dbTlsVolume" . | trim) }}{{ . | nindent 12 }}{{- end }}
+              {{- end }}
 {{- end }}
