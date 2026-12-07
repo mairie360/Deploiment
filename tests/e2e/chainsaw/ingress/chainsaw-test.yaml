@@ -108,12 +108,13 @@ spec:
                   "$(curl -sk -o /dev/null -w "%{http_code}" "https://$HOST/")"
 
                 # MAIR-1299: HSTS on every HTTPS answer (websecure entrypoint
-                # Middleware), never on the plain-HTTP redirect.
+                # Middleware), never on the plain-HTTP redirect. Double quotes
+                # only: this runs inside the single-quoted sh -c.
                 expect "HTTPS answers carry HSTS (2 years, subdomains)" \
                   "strict-transport-security: max-age=63072000; includesubdomains" \
-                  "$(curl -sk -o /dev/null -D - "https://$HOST/" | tr -d '\r' | tr 'A-Z' 'a-z' | grep '^strict-transport-security:')"
+                  "$(curl -sk -o /dev/null -D - "https://$HOST/" | tr -d "\r" | tr "A-Z" "a-z" | grep "^strict-transport-security:")"
                 expect "the HTTP redirect carries no HSTS" "none" \
-                  "$(curl -s -o /dev/null -D - "http://$HOST/" | tr -d '\r' | grep -i '^strict-transport-security:' || echo none)"
+                  "$(curl -s -o /dev/null -D - "http://$HOST/" | tr -d "\r" | grep -i "^strict-transport-security:" || echo none)"
 
                 expect "a 1 MiB body goes through" 200 \
                   "$(head -c 1048576 /dev/zero | curl -sk -o /dev/null -w "%{http_code}" -X POST --data-binary @- "https://$HOST/")"
