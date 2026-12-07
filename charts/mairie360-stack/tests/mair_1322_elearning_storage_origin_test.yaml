@@ -1,0 +1,35 @@
+suite: "MAIR-1322: the single front may send course files to the e-learning bucket"
+# The browser PUTs a course file to the presigned URL mairie360-api signs, so the
+# CSP connect-src of mairie360-front names the origin of S3_ENDPOINT.
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+release:
+  name: r
+  namespace: mairie360-dev
+templates:
+  - charts/APIs/templates/deployment.yaml
+  - charts/Fronts/templates/deployment.yaml
+tests:
+  - it: the front opens connect-src to the object storage
+    template: charts/Fronts/templates/deployment.yaml
+    documentSelector: { path: metadata.name, value: r-mairie360-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ELEARNING_STORAGE_ORIGIN, value: "https://s3.fr-par.scw.cloud" }
+
+  - it: that origin is the endpoint the API signs the URLs on
+    template: charts/APIs/templates/deployment.yaml
+    documentSelector: { path: metadata.name, value: r-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: S3_ENDPOINT, value: "https://s3.fr-par.scw.cloud" }
+
+  - it: the login front does not get it
+    template: charts/Fronts/templates/deployment.yaml
+    documentSelector: { path: metadata.name, value: r-login-front }
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^ELEARNING_STORAGE_ORIGIN$
