@@ -60,12 +60,17 @@ spec:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
+            {{- with (include "mairie360.dbTlsVolumeMount" . | trim) }}{{ . | nindent 12 }}{{- end }}
           env:
             # No usage report to liquibase.com from inside the cluster.
             - name: LIQUIBASE_ANALYTICS_ENABLED
               value: "false"
+            {{- $url := printf "jdbc:postgresql://%s-database:%s/%s" .Release.Name (toString .Values.db.port) .Values.db.name }}
+            {{- with include "mairie360.dbTlsUrlParams" . }}
+            {{- $url = printf "%s?%s" $url . }}
+            {{- end }}
             - name: LIQUIBASE_COMMAND_URL
-              value: {{ printf "jdbc:postgresql://%s-database:%s/%s" .Release.Name (toString .Values.db.port) .Values.db.name | quote }}
+              value: {{ $url | quote }}
             - name: LIQUIBASE_COMMAND_USERNAME
               valueFrom:
                 secretKeyRef:
@@ -83,6 +88,11 @@ spec:
             {{- $roles := ($g.database | default dict).roles | default list }}
             {{- if $complianceOn }}
             {{- $roles = append $roles "compliance-api" }}
+            {{- end }}
+            {{- /* Login roles of the exporter and the retention CronJob. Without
+            them the changelog creates both NOLOGIN. */}}
+            {{- if include "mairie360.maintenanceRoles" . }}
+            {{- $roles = concat $roles (list "metrics-exporter" "retention-job") }}
             {{- end }}
             {{- $unsealed := $g.unsealedInstances | default list }}
             {{- range $role := $roles }}
@@ -166,3 +176,4 @@ spec:
       volumes:
         - name: tmp
           emptyDir: { sizeLimit: 256Mi }
+        {{- with (include "mairie360.dbTlsVolume" . | trim) }}{{ . | nindent 8 }}{{- end }}

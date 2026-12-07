@@ -51,9 +51,10 @@ spec:
               args:
                 - |
                   set -euo pipefail
-                  createdb -h 127.0.0.1 -U postgres copy
+                  # The scratch copy is on the loopback, without TLS.
+                  PGSSLMODE=disable createdb -h 127.0.0.1 -U postgres copy
                   pg_dump -Fc "$PGDATABASE" \
-                    | pg_restore --no-owner --no-acl --exit-on-error -h 127.0.0.1 -U postgres -d copy
+                    | PGSSLMODE=disable pg_restore --no-owner --no-acl --exit-on-error -h 127.0.0.1 -U postgres -d copy
               volumeMounts:
                 {{- include "backup.workMounts" . | nindent 16 }}
             - name: seal
@@ -97,7 +98,7 @@ spec:
                   # MAIR-500: the dump of the sealed copy and the sealed users
                   # (users/<id>.json, keys wrapped by Key Manager) as ONE
                   # snapshot, so a restore always gets the matching pair.
-                  pg_dump -Fc -h 127.0.0.1 -U postgres copy > "/work/${PGDATABASE}.dump"
+                  PGSSLMODE=disable pg_dump -Fc -h 127.0.0.1 -U postgres copy > "/work/${PGDATABASE}.dump"
                   cd /work && restic backup . --host "$PGDATABASE" --tag scheduled --tag sealed
                   {{- else }}
                   pg_dump -Fc "$PGDATABASE" \

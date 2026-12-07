@@ -130,6 +130,7 @@ spec:
           command: ["/app/compliance-backup", "unseal", "env", "/work"]
           volumeMounts:
             - { name: work, mountPath: /work, readOnly: true }
+            {{- with (include "mairie360.dbTlsVolumeMount" . | trim) }}{{ . | nindent 12 }}{{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       {{- end }}

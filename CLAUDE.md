@@ -539,7 +539,23 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   (`-D<role>_password`, role name underscored) so the `Devops/Database`
   changelog can `CREATE ROLE ... PASSWORD :role_password` and grant it
   table-level access to its module's schema, without the password ever
-  appearing in the chart. **Credentials aren't the only boundary**: the
+  appearing in the chart. **Maintenance roles (`global.database.maintenanceRoles`, off
+  until an instance's Liquibase image creates them and `seal-secrets.sh` sealed their
+  keys):** the Postgres exporter logs in as `metrics_exporter` (`pg_monitor` only) and the
+  retention CronJob as `retention_job` (its policy column and `fn_apply_retention_policies()`
+  only) instead of the superuser, with `METRICS_EXPORTER_PASSWORD` /
+  `RETENTION_JOB_PASSWORD`, passed to the migration like the API roles. **TLS
+  (`global.database.tls.enabled`, off until every API image of the instance speaks TLS):**
+  the database chart issues `<release>-database-tls` from a CA of the namespace
+  (cert-manager `Issuer`s, ECDSA P-256: an Ed25519 key breaks libpq's SCRAM channel
+  binding), Postgres runs `ssl=on` with a `pg_hba.conf` from a ConfigMap (TLS from the pods,
+  plaintext only on the loopback) and a `tls-reload` sidecar reloads it when cert-manager
+  renews the certificate; every client (APIs and `wait-for-db`, Liquibase JDBC URL, the
+  exporter URL, backup, restore, retention) gets `PGSSLMODE=verify-full` and only the
+  `ca.crt` of that Secret. Refused with CloudNativePG (its own certificates).
+  `tests/mair_1301_postgres_roles_tls_test.yaml`, e2e `data-access` (encrypted session,
+  plaintext refused, wrong server name refused).
+  **Credentials aren't the only boundary**: the
   `database` NetworkPolicy only admits `app.kubernetes.io/component: api`,
   `component: migration` and `component: backup` pods on 5432 — BFFs and
   fronts have no network path to Postgres at all, they only ever reach it
@@ -597,7 +613,8 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   `retention_policies` row (`Devops/Database`). Both functions are
   `SECURITY DEFINER` with `REVOKE ALL ... FROM PUBLIC`, so this Job
   authenticates as the same Postgres superuser as Liquibase and `backup`
-  (`<release>-database-secret`) — no separate secret, unlike `backup` it
+  (`<release>-database-secret`), or as `retention_job` with
+  `global.database.maintenanceRoles` — no separate secret, unlike `backup` it
   needs no external provisioning and is on everywhere by default. Scheduled
   after the backup CronJob's default run so a dump always has yesterday's
   rows before retention can prune them.
@@ -1035,8 +1052,9 @@ and maintaining a parallel Kind topology is what produced the earlier
   hand-maintained**, not read from the chart. `REDIS_ROLES` must be kept in
   sync with `global.apis.instances` + `global.bffs.instances` (BFFs again
   since MAIR-531); `DB_ROLES`
-  must be kept in sync with the shorter `global.database.roles` (both in
-  `charts/mairie360-stack/values.yaml`) — add a role there and forget the
+  must be kept in sync with the shorter `global.database.roles` plus the two
+  maintenance roles `metrics-exporter` and `retention-job` (both in
+  `charts/mairie360-stack/values.yaml`, `tests/scripts/mair_1301_seal_maintenance_roles_test.sh`) — add a role there and forget the
   script, and that API/BFF's pod comes up with no `<ROLE>-password` (Redis)
   or `<ROLE>_PASSWORD` (Postgres) key to read, `CreateContainerConfigError`.
 - **Rotating `POSTGRES_PASSWORD` doesn't rotate the live superuser**: Postgres

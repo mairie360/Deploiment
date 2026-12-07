@@ -108,6 +108,9 @@ app.kubernetes.io/part-of: mairie360
 {{- if not (or .Values.statefulset.enabled .Values.cnpg.enabled) -}}
 {{- fail "database: enable the StatefulSet, CloudNativePG or both" -}}
 {{- end -}}
+{{- if and (include "mairie360.dbTls" .) .Values.cnpg.enabled -}}
+{{- fail "global.database.tls covers the StatefulSet only: CloudNativePG issues its own certificates, turn one of them off" -}}
+{{- end -}}
 {{- if .Values.cnpg.enabled -}}
 {{- $mode := .Values.cnpg.bootstrap -}}
 {{- if not (has $mode (list "initdb" "import" "recovery")) -}}

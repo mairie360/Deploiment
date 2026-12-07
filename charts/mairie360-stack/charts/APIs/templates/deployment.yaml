@@ -65,6 +65,11 @@ spec:
                 secretKeyRef:
                   name: {{ include "apis.dbSecretName" $ }}
                   key: POSTGRES_USER
+            {{- with (include "mairie360.dbTlsEnv" $ | trim) }}{{ . | nindent 12 }}{{- end }}
+          {{- if include "mairie360.dbTls" $ }}
+          volumeMounts:
+            {{- with (include "mairie360.dbTlsVolumeMount" $ | trim) }}{{ . | nindent 12 }}{{- end }}
+          {{- end }}
           command:
             - sh
             - -c
@@ -95,27 +100,30 @@ spec:
             periodSeconds: 10
           env:
             {{- include "apis.commonEnv" $ctx | nindent 12 }}
+            {{- with (include "mairie360.dbTlsEnv" $ | trim) }}{{ . | nindent 12 }}{{- end }}
             {{- with $apiConfig.env }}
             {{- tpl (toYaml .) $ | nindent 12 }}
             {{- end }}
           resources:
             {{- toYaml ($apiConfig.resources | default $.Values.resources) | nindent 12 }}
-          {{- with $.Values.writableDirs }}
+          {{- if or $.Values.writableDirs (include "mairie360.dbTls" $) }}
           volumeMounts:
-            {{- range . }}
+            {{- range $.Values.writableDirs }}
             - name: {{ .name }}
               mountPath: {{ .mountPath }}
             {{- end }}
+            {{- with (include "mairie360.dbTlsVolumeMount" $ | trim) }}{{ . | nindent 12 }}{{- end }}
           {{- end }}
-      {{- with $.Values.writableDirs }}
+      {{- if or $.Values.writableDirs (include "mairie360.dbTls" $) }}
       volumes:
-        {{- range . }}
+        {{- range $.Values.writableDirs }}
         - name: {{ .name }}
           emptyDir:
             {{- with .sizeLimit }}
             sizeLimit: {{ . }}
             {{- end }}
         {{- end }}
+        {{- with (include "mairie360.dbTlsVolume" $ | trim) }}{{ . | nindent 8 }}{{- end }}
       {{- end }}
 {{- end }}
 {{- end }}

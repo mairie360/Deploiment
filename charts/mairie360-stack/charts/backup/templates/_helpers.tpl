@@ -80,6 +80,8 @@ so pg_dump/pg_restore need no flags for them) plus the restic S3 repo. */}}
 - name: PGDATABASE
   valueFrom:
     secretKeyRef: { name: {{ include "backup.dbSecretName" . }}, key: POSTGRES_DB }
+{{- with (include "mairie360.dbTlsEnv" . | trim) }}
+{{ . }}{{- end }}
 {{ include "backup.resticEnv" . }}
 {{- end -}}
 
@@ -129,12 +131,16 @@ capabilities:
 - { name: tools, mountPath: /tools, readOnly: true }
 - { name: cache, mountPath: /cache }
 - { name: tmp, mountPath: /tmp }
+{{- with (include "mairie360.dbTlsVolumeMount" . | trim) }}
+{{ . }}{{- end }}
 {{- end -}}
 
 {{- define "backup.workVolumes" -}}
 - { name: tools, emptyDir: { sizeLimit: 64Mi } }
 - { name: cache, emptyDir: { sizeLimit: 1Gi } }
 - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+{{- with (include "mairie360.dbTlsVolume" . | trim) }}
+{{ . }}{{- end }}
 {{- end -}}
 
 

@@ -195,3 +195,67 @@ templates are global to a release).
         dns:
           - matchPattern: "*"
 {{- end -}}
+
+{{/*
+TLS to Postgres (global.database.tls). The database chart issues the server
+certificate (<release>-database-tls, internal CA of the namespace); every
+client mounts only its ca.crt and verifies the server name (verify-full).
+Shared with the subcharts: call them with the subchart's context.
+*/}}
+{{- define "mairie360.dbTls" -}}
+{{- if (((.Values.global).database).tls).enabled }}true{{ end -}}
+{{- end -}}
+
+{{- define "mairie360.dbTlsSecret" -}}
+{{- printf "%s-database-tls" .Release.Name -}}
+{{- end -}}
+
+{{- define "mairie360.dbTlsCaPath" -}}
+/etc/mairie360/database-ca/ca.crt
+{{- end -}}
+
+{{/* libpq and sqlx read both variables. */}}
+{{- define "mairie360.dbTlsEnv" -}}
+{{- if include "mairie360.dbTls" . }}
+- name: PGSSLMODE
+  value: verify-full
+- name: PGSSLROOTCERT
+  value: {{ include "mairie360.dbTlsCaPath" . | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* JDBC / lib/pq URL parameters, empty without TLS. */}}
+{{- define "mairie360.dbTlsUrlParams" -}}
+{{- if include "mairie360.dbTls" . -}}
+sslmode=verify-full&sslrootcert={{ include "mairie360.dbTlsCaPath" . }}
+{{- end -}}
+{{- end -}}
+
+{{/* The CA only: the server key of the same Secret never reaches a client. */}}
+{{- define "mairie360.dbTlsVolume" -}}
+{{- if include "mairie360.dbTls" . }}
+- name: database-ca
+  secret:
+    secretName: {{ include "mairie360.dbTlsSecret" . }}
+    items:
+      - { key: ca.crt, path: ca.crt }
+{{- end }}
+{{- end -}}
+
+{{- define "mairie360.dbTlsVolumeMount" -}}
+{{- if include "mairie360.dbTls" . }}
+- name: database-ca
+  mountPath: /etc/mairie360/database-ca
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{/*
+Maintenance roles (global.database.maintenanceRoles): the Postgres exporter
+and the retention CronJob log in as metrics_exporter / retention_job instead
+of the superuser. Needs a Database release that creates them and their
+passwords sealed (scripts/seal-secrets.sh).
+*/}}
+{{- define "mairie360.maintenanceRoles" -}}
+{{- if ((.Values.global).database).maintenanceRoles }}true{{ end -}}
+{{- end -}}
