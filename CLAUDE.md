@@ -446,7 +446,9 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   `tests/scripts/mair_1240_verify_signers_test.sh`,
   `tests/scripts/mair_1240_seal_internal_token_test.sh`.
 - **`extraObjects`** renders raw manifests through `tpl`; this is how each
-  environment's `secrets.yaml` (SealedSecrets) is injected.
+  environment's `secrets.yaml` (SealedSecrets) is injected. Every YAML document
+  of every item must be a `bitnami.com/v1alpha1` `SealedSecret`, or the render
+  fails (`secrets_test.yaml`): no other object can be slipped in through values.
 - `templates/ingress.yaml` creates **one Ingress for all enabled fronts**:
   host = `<frontName minus "-front">.<global.domain>`, or
   `<Fronts.instances.<n>.host>.<global.domain>` when set. **Everything
@@ -973,9 +975,14 @@ and maintaining a parallel Kind topology is what produced the earlier
   `image_updater_policies` tracks, `newest-build` then moves it forward) and
   prod/client values a published semver. Since MAIR-444 the image-updater also moves `database` /
   `liquibase`, and writes to git: dev through auto-merged `chore(deps)` PRs
-  on `main` (`.github/workflows/image-updater-automerge.yaml`), staging
-  through commits on the `staging` branch into `images.yaml`, which
-  `Promote` merges main into (`scripts/promote-mode.sh`). Prod has no
+  on `main` (`.github/workflows/image-updater-automerge.yaml`: only for PRs
+  opened by the repository variable `IMAGE_UPDATER_LOGIN`, unset = no
+  auto-merge, and changing nothing but `<service>.image.tag` of a dev
+  `values.yaml`), staging through commits on the `staging` branch into
+  `images.yaml`, which `Promote` merges main into (`scripts/promote-mode.sh`,
+  image tags only as well). Both use `scripts/check-image-tag-only.py`, which
+  compares the parsed YAML; tests `tests/scripts/mair_1295_*` and
+  `mair_444_promote_mode_test.sh`. Prod has no
   image-updater (MAIR-186): its tags only move through a commit here. On GHCR
   several `<env>-<sha>` of one image can share the same `Created` date
   (build cache): pick by commit date, not by `Created`.
