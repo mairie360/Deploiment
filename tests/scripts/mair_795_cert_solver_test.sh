@@ -11,6 +11,8 @@
 # classes, when a Certificate's class is not the one its Ingress asks for. The
 # fake kubectl replays the cases of the ticket; the real cluster is not needed.
 set -uo pipefail
+# No pause between the tries of the Redis probe of step 6 (MAIR-1360).
+export VERIFY_RETRY_DELAY=0
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
