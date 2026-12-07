@@ -81,5 +81,7 @@ authApiInstances:
 #       port: 5000
 #       host: app        # public host label (default: the name without "-front")
 #       image: { repository: ghcr.io/mairie360/mairie360-front, tag: "dev-abc1234" }
+#       probePath: /api/health   # path of the liveness and readiness probes (default "/",
+#                                # a full page render: set it once the image serves a static route)
 # COOKIE_DOMAIN is not set here: fronts.commonEnv derives `.<global.domain>` for every front (MAIR-747).
 instances: {}

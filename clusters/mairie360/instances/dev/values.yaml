@@ -318,6 +318,8 @@ Fronts:
       enabled: true
       port: 5000
       image: { repository: ghcr.io/mairie360/login-front, tag: "dev-f4f750b" }
+      # Static probe route (no page render, outside the middleware).
+      probePath: /api/health
       env:
         - name: DASHBOARD_FRONT_URL
           value: "https://app.{{ .Values.global.domain }}/"
@@ -328,3 +330,5 @@ Fronts:
       port: 5008
       host: app
       image: { repository: ghcr.io/mairie360/mairie360-front, tag: "dev-2fd0c70" }
+      # Static probe route (no page render, outside the middleware).
+      probePath: /api/health

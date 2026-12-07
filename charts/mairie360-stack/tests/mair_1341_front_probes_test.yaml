@@ -1,0 +1,39 @@
+suite: Front probes call a static route instead of rendering a page (MAIR-1341)
+templates: [charts/Fronts/templates/deployment.yaml]
+tests:
+  - it: MAIR-1341 the single front probes its static /api/health on dev
+    values:
+      - ../../../clusters/mairie360/instances/dev/values.yaml
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-front }
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: "/api/health"
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: "/api/health"
+
+  - it: MAIR-1341 the login front probes its static /api/health on dev
+    values:
+      - ../../../clusters/mairie360/instances/dev/values.yaml
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-login-front }
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: "/api/health"
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: "/api/health"
+
+  - it: MAIR-1341 a front without probePath keeps probing / (former fronts of prod)
+    values:
+      - ../../../clusters/_base/prod.yaml
+      - ../../../clusters/mairie360/instances/prod/values.yaml
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-dashboard-front }
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: "/"
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: "/"
