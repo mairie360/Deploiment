@@ -156,6 +156,7 @@ not parse"), scripts/verify.sh checks it on the cluster. MAIR-531.
 {{- include "apis.rateLimitEnv" . }}
 {{- include "apis.otelEnv" . }}
 {{- include "apis.complianceEnv" . }}
+{{- include "apis.complianceTokenEnv" . }}
 {{- with .root.Values.commonEnv }}
 {{ toYaml . }}
 {{- end }}
@@ -257,6 +258,32 @@ Redis: the same ACL account scans and erases (redis chart, configmap.yaml).
 {{- $c := (.Values.global).compliance | default dict -}}
 {{- $c.secretName | default (printf "%s-compliance-secret" .Release.Name) -}}
 {{- end }}
+
+{{/*
+The service token of the compliance service (COMPLIANCE_API_TOKEN of the app
+Secret, generated once by scripts/seal-secrets.sh): compliance-api requires
+it on every call to /api, and each API of global.compliance.callers presents
+it, with COMPLIANCE_API_URL, to have an account erased. Only while
+global.compliance.enabled: without the service there is nothing to call. The
+key is optional so an instance sealed before it keeps syncing; compliance-api
+and mairie360-api refuse to start until the next seal.
+*/}}
+{{- define "apis.complianceTokenEnv" -}}
+{{- $c := (.root.Values.global).compliance | default dict }}
+{{- $callers := hasKey $c "callers" | ternary ($c.callers | default list) (list "core-api") }}
+{{- if and $c.enabled (or (eq .name "compliance-api") (has .name $callers)) }}
+- name: COMPLIANCE_API_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "apis.appSecretName" .root }}
+      key: COMPLIANCE_API_TOKEN
+      optional: true
+{{- if ne .name "compliance-api" }}
+- name: COMPLIANCE_API_URL
+  value: {{ printf "http://%s-compliance-api:%s" .root.Release.Name (include "apis.servicePort" (dict "root" .root "name" "compliance-api")) | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
 
 {{- define "apis.complianceEnv" -}}
 {{- $c := (.root.Values.global).compliance | default dict }}
