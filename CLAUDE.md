@@ -271,6 +271,10 @@ here) → `cert-manager-appset` → `cluster-issuer-appset` (`letsencrypt-prod` 
 which overrides the solver class per Ingress. With Traefik, HTTP → HTTPS is
 the web entrypoint's redirect pinned at **priority 1**, so the solver router
 (`pathType: Exact`) always answers on port 80: keep it the lowest.
+Every HTTPS answer carries HSTS (`max-age=63072000; includeSubDomains`, no
+`preload`): the `traefik/hsts` Middleware of `bootstrap/addons/traefik`, set
+on the `websecure` entrypoint so no Ingress has to reference it
+(`tests/scripts/mair_1299_hsts_test.sh`, e2e `ingress`).
 
 **cert-manager copies that annotation onto the Certificate only when it
 creates it** (as `acme.cert-manager.io/http01-override-ingress-ingressclassname`)
