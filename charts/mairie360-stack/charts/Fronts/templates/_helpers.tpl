@@ -34,10 +34,12 @@ app.kubernetes.io/component: frontend
 
 {{/*
 Variables injectées dans TOUS les fronts :
- - COOKIE_DOMAIN (MAIR-747), `.<global.domain>`: the session cookie shared by the
-   fronts; lib-components answers 503 on resume, refresh and logout without it
-   (NODE_ENV=production). Derived here so that no front can miss it: the instance
-   values must not declare it,
+ - COOKIE_DOMAIN (MAIR-747), `.<global.domain>`: no longer the scope of the session
+   cookies, which are host-only since MAIR-1287 (`__Host-accessToken`,
+   `__Secure-refreshToken`; Login hands the session to the single front with a
+   one-time code). It scopes the display preferences shared by the fronts and lets
+   them expire the former shared session cookies. Derived here so that no front can
+   miss it: the instance values must not declare it,
  - l'URL publique de chaque front (pour les liens inter-modules),
  - l'URL interne de chaque BFF (les fronts appellent les BFFs dans le cluster).
 */}}
