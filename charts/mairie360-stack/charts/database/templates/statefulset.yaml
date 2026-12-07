@@ -59,6 +59,8 @@ spec:
             - "max_connections={{ .Values.postgresql.maxConnections }}"
             - "-c"
             - "shared_buffers={{ .Values.postgresql.sharedBuffers }}"
+            - "-c"
+            - "work_mem={{ .Values.postgresql.workMem }}"
           securityContext:
             runAsUser: 999
             runAsGroup: 999

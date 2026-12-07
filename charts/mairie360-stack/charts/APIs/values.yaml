@@ -50,8 +50,8 @@ strategy:
 # DB_POOL_IDLE_TIMEOUT_SECS. These are the lib's defaults; each environment
 # sets its own (`APIs.dbPool`), one API may override a key
 # (`instances.<name>.dbPool`). minConnections stay open even after a pause.
-# Keep sum(replicas x maxConnections) of all APIs well below
-# database.postgresql.maxConnections (200).
+# Keep sum(replicas x maxConnections) of all APIs about 10 below
+# database.postgresql.maxConnections, set per environment.
 dbPool:
   minConnections: 1
   maxConnections: 10

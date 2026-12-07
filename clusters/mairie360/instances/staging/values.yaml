@@ -94,6 +94,10 @@ database:
   persistence:
     size: "5Gi"
     storageClass: "local-path"
+  # 5 APIs x 8 pool connections + ~10 for Liquibase, backups, restore test,
+  # exporter and superuser slots.
+  postgresql:
+    maxConnections: 50
 
 redis:
   secret:
@@ -145,10 +149,10 @@ backup:
     region: "fr-par"
 
 APIs:
-  # MAIR-565: mirrors prod's warm pool at a lower maximum.
+  # Mirrors prod's pool: 5 APIs x 8, under database.postgresql.maxConnections.
   dbPool:
     minConnections: 2
-    maxConnections: 10
+    maxConnections: 8
     idleTimeoutSecs: 600
   instances:
     core-api:

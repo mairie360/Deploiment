@@ -1,0 +1,89 @@
+suite: Postgres accepts only the connections its memory limit can hold (MAIR-1330)
+# Each backend costs ~5-10 MB on top of shared_buffers: max_connections is set
+# per environment to the sum of the API pools plus ~10, and work_mem is explicit.
+templates: [charts/database/templates/statefulset.yaml]
+tests:
+  - it: MAIR-1330 the chart default is 50 connections and an explicit work_mem
+    values:
+      - fixtures/legacy-platform-values.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "max_connections=50"
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "work_mem=4MB"
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: "max_connections=200"
+
+  - it: MAIR-1330 dev holds its two APIs (2 x 5) plus headroom
+    values:
+      - ../../../clusters/mairie360/instances/dev/values.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "max_connections=20"
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 384Mi
+
+  - it: MAIR-1330 staging holds its five APIs (5 x 8) plus headroom
+    values:
+      - ../../../clusters/mairie360/instances/staging/values.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "max_connections=50"
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 512Mi
+
+  - it: MAIR-1330 prod holds its five APIs (5 x 8) plus headroom, memory limit unchanged
+    values:
+      - ../../../clusters/_base/prod.yaml
+      - ../../../clusters/mairie360/instances/prod/values.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "max_connections=50"
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "work_mem=4MB"
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 512Mi
+
+  - it: MAIR-1330 the CloudNativePG engine gets the same settings
+    templates: [charts/database/templates/cnpg-cluster.yaml]
+    values:
+      - ../../../clusters/mairie360/instances/dev/values.yaml
+    set:
+      database.cnpg.enabled: true
+      database.cnpg.backup.s3.endpoint: https://s3.fr-par.scw.cloud
+      database.cnpg.backup.s3.bucket: mairie360-backups-dev
+    documentSelector: { path: kind, value: Cluster }
+    asserts:
+      - equal: { path: spec.postgresql.parameters.max_connections, value: "20" }
+      - equal: { path: spec.postgresql.parameters.work_mem, value: "4MB" }
+
+  - it: MAIR-1330 the prod API pools fit under max_connections
+    templates: [charts/APIs/templates/deployment.yaml]
+    values:
+      - ../../../clusters/_base/prod.yaml
+      - ../../../clusters/mairie360/instances/prod/values.yaml
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DB_POOL_MAX_CONNECTIONS, value: "8" }
+
+  - it: MAIR-1330 the staging API pools fit under max_connections
+    templates: [charts/APIs/templates/deployment.yaml]
+    values:
+      - ../../../clusters/mairie360/instances/staging/values.yaml
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DB_POOL_MAX_CONNECTIONS, value: "8" }
