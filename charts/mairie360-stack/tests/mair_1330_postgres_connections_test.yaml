@@ -1,9 +1,13 @@
 suite: Postgres accepts only the connections its memory limit can hold (MAIR-1330)
 # Each backend costs ~5-10 MB on top of shared_buffers: max_connections is set
 # per environment to the sum of the API pools plus ~10, and work_mem is explicit.
-templates: [charts/database/templates/statefulset.yaml]
+templates:
+  - charts/database/templates/statefulset.yaml
+  - charts/database/templates/cnpg-cluster.yaml
+  - charts/APIs/templates/deployment.yaml
 tests:
   - it: MAIR-1330 the chart default is 50 connections and an explicit work_mem
+    template: charts/database/templates/statefulset.yaml
     values:
       - fixtures/legacy-platform-values.yaml
     asserts:
@@ -18,6 +22,7 @@ tests:
           content: "max_connections=200"
 
   - it: MAIR-1330 dev holds its two APIs (2 x 5) plus headroom
+    template: charts/database/templates/statefulset.yaml
     values:
       - ../../../clusters/mairie360/instances/dev/values.yaml
     asserts:
@@ -29,6 +34,7 @@ tests:
           value: 384Mi
 
   - it: MAIR-1330 staging holds its five APIs (5 x 8) plus headroom
+    template: charts/database/templates/statefulset.yaml
     values:
       - ../../../clusters/mairie360/instances/staging/values.yaml
     asserts:
@@ -40,6 +46,7 @@ tests:
           value: 512Mi
 
   - it: MAIR-1330 prod holds its five APIs (5 x 8) plus headroom, memory limit unchanged
+    template: charts/database/templates/statefulset.yaml
     values:
       - ../../../clusters/_base/prod.yaml
       - ../../../clusters/mairie360/instances/prod/values.yaml
@@ -55,7 +62,7 @@ tests:
           value: 512Mi
 
   - it: MAIR-1330 the CloudNativePG engine gets the same settings
-    templates: [charts/database/templates/cnpg-cluster.yaml]
+    template: charts/database/templates/cnpg-cluster.yaml
     values:
       - ../../../clusters/mairie360/instances/dev/values.yaml
     set:
@@ -68,7 +75,7 @@ tests:
       - equal: { path: spec.postgresql.parameters.work_mem, value: "4MB" }
 
   - it: MAIR-1330 the prod API pools fit under max_connections
-    templates: [charts/APIs/templates/deployment.yaml]
+    template: charts/APIs/templates/deployment.yaml
     values:
       - ../../../clusters/_base/prod.yaml
       - ../../../clusters/mairie360/instances/prod/values.yaml
@@ -79,7 +86,7 @@ tests:
           content: { name: DB_POOL_MAX_CONNECTIONS, value: "8" }
 
   - it: MAIR-1330 the staging API pools fit under max_connections
-    templates: [charts/APIs/templates/deployment.yaml]
+    template: charts/APIs/templates/deployment.yaml
     values:
       - ../../../clusters/mairie360/instances/staging/values.yaml
     documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }

@@ -70,13 +70,13 @@ tests:
           content: { name: DB_POOL_MIN_CONNECTIONS, value: "2" }
       - contains:
           path: spec.template.spec.containers[0].env
-          content: { name: DB_POOL_MAX_CONNECTIONS, value: "10" }
+          content: { name: DB_POOL_MAX_CONNECTIONS, value: "8" }
       - contains:
           path: spec.template.spec.containers[0].env
           content: { name: DB_POOL_IDLE_TIMEOUT_SECS, value: "600" }
 ---
 suite: Postgres pool of the APIs, prod (MAIR-565)
-# Both prod instances inherit the pool of clusters/_base/prod.yaml.
+# Both prod instances inherit the pool of clusters/_base/prod.yaml (8 since MAIR-1330: 5 APIs x 8 under max_connections 50).
 values:
   - ../../../clusters/_base/prod.yaml
   - ../../../clusters/mairie360/instances/prod/values.yaml
@@ -89,7 +89,7 @@ tests:
           content: { name: DB_POOL_MIN_CONNECTIONS, value: "2" }
       - contains:
           path: spec.template.spec.containers[0].env
-          content: { name: DB_POOL_MAX_CONNECTIONS, value: "15" }
+          content: { name: DB_POOL_MAX_CONNECTIONS, value: "8" }
       - contains:
           path: spec.template.spec.containers[0].env
           content: { name: DB_POOL_IDLE_TIMEOUT_SECS, value: "900" }
