@@ -229,7 +229,7 @@ done
 step 6 "Redis requires authentication"
 # Unauthenticated PING from a bff-labelled pod (admitted on 6379 by the redis
 # NetworkPolicy): the ACL must answer NOAUTH, never PONG. No pods/exec needed.
-# A probe pod starts slowly on a loaded machine (DEV1-M, MAIR-1360) and one
+# A probe pod starts slowly on a loaded machine (a DEV1-M) and one
 # try then got no answer while Redis was up: up to three tries, a fresh pod
 # each, before "no answer". Any answer ends the loop, PONG included.
 REPLY=""
