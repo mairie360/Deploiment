@@ -164,7 +164,7 @@ kubeStateMetrics:
   enabled: true
   image:
     repository: registry.k8s.io/kube-state-metrics/kube-state-metrics
-    tag: "v2.20.0"
+    tag: "v2.21.0"
     pullPolicy: IfNotPresent
   scrapeInterval: "60s"
   # Kubernetes resources watched (kube-state-metrics --resources). Each needs
