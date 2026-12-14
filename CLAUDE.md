@@ -453,11 +453,13 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
     back into the subcharts' globals. Every reader of those maps goes through
     `mairie360.declared` (umbrella `_helpers.tpl`), which drops such entries.
 
-  **Dev is cut over** (only the merged platform, `auth-api` alone signs, the
-  former front hosts redirect to `app`); staging and prod still run the old
-  services. The suites testing the chart for the old services read
-  `tests/fixtures/legacy-platform-values.yaml` (dev before its cut-over), not
-  the live dev values; `tests/mair_1240_cutover_dev_test.yaml` checks dev itself.
+  **Dev and staging are cut over** (only the merged platform, `auth-api` alone
+  signs, the former front hosts redirect to `app`; staging since MAIR-1391);
+  prod still runs the old services. The suites testing the chart for the old
+  services read `tests/fixtures/legacy-platform-values.yaml` (dev before its
+  cut-over), not the live dev or staging values;
+  `tests/mair_1240_cutover_dev_test.yaml` and
+  `tests/mair_1391_cutover_staging_test.yaml` check those two instances.
   `tests/mair_1240_merged_platform_test.yaml`,
   `tests/scripts/mair_1240_verify_signers_test.sh`,
   `tests/scripts/mair_1240_seal_internal_token_test.sh`.

@@ -474,28 +474,3 @@ tests:
           value:
             - { key: app, operator: NotIn, values: ["compliance-api", "auth-api", "mairie360-api"] }
         documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-l7-apis }
----
-suite: "MAIR-1240: staging keeps the old services until its cut-over"
-values:
-  - ../../../clusters/mairie360/instances/staging/values.yaml
-tests:
-  - it: no Redis account, API, BFF nor app host of the merged platform
-    asserts:
-      - notMatchRegex:
-          path: data["entrypoint.sh"]
-          pattern: 'auth-api|mairie360-api|mairie360-bff'
-        template: charts/redis/templates/configmap.yaml
-      - notContains:
-          path: spec.tls[0].hosts
-          content: app.staging.mairie360-eip.fr
-        template: templates/ingress.yaml
-    templates: [charts/redis/templates/configmap.yaml, templates/ingress.yaml]
-  - it: no Deployment of the new services
-    templates: [charts/APIs/templates/deployment.yaml]
-    asserts:
-      - notEqual:
-          path: metadata.name
-          value: RELEASE-NAME-auth-api
-      - notEqual:
-          path: metadata.name
-          value: RELEASE-NAME-mairie360-api
