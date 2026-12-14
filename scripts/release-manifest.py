@@ -34,9 +34,12 @@ OWNER = "mairie360"
 # released: a release only promotes these repos.
 REPOS = [
     "Database",
-    "Auth_API", "Mairie360_API", "Compliance_API",
+    "Auth_API",
+    "Mairie360_API",
+    "Compliance_API",
     "Mairie360_BFF",
-    "Login_Web_Service", "Mairie360_Web_Service",
+    "Login_Web_Service",
+    "Mairie360_Web_Service",
 ]
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
