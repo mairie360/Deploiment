@@ -145,6 +145,22 @@ left out; no report at all → warning, pass. `note <version>` writes the platfo
 headers, link text, emoji); `.github/workflows/release-note.yml` publishes it as the release
 `platform-v<version>`. Tests: `tests/rgaa/` (CI, fake `gh`). Docs: `docs/en|fr/rgaa-global-rate.md`.
 
+## Jira acceptance tickets (`scripts/jira-recette-sync.py`)
+
+When `staging` or `prod` moves, `.github/workflows/jira-recette-sync.yaml` compares the image tags
+of the mairie360 instance of that environment before and after (base, `values.yaml`, `images.yaml`,
+merged like the instances AppSet), lists the commits of each moved image's repository between the
+two tags (GitHub compare: `dev-/staging-<sha>` → that commit, `X.Y.Z` → `vX.Y.Z`; `IMAGE_REPOS`
+maps image → repo, add a new service there) and posts their MAIR keys to the n8n workflow
+« Recette Jira : synchro des promotions Deploiment » (webhook `recette-jira-sync`, header
+`X-Auth-Header`). n8n holds the Jira credentials and moves the linked REC tickets forward:
+`A tester` → `Staging` → `En prod`, never backwards, never a ticket labelled `obsolete`, with a
+comment naming the promotion; its answer (plan, moved, unmatched) goes to the job summary. Triggered by a push (argocd-image-updater on `staging`) and by
+the `jira` job of `Promote` (its own push uses GITHUB_TOKEN, which starts no workflow); not on a
+rollback. Secret `N8N_WEBHOOK_SECRET` (org): without it the summary lists the keys and nothing is
+sent; `--dry-run` (workflow_dispatch) asks n8n for its plan without moving anything. A branch move is not a deployment: staging is synced by hand in Argo CD.
+Tests: `tests/jira/` (CI).
+
 ## GDPR decisions (`compliance/`, MAIR-294)
 
 `compliance/<org>/` holds a mairie's GDPR decisions (`register.yaml`, `retention.yaml`,
