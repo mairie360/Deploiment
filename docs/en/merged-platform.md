@@ -70,10 +70,11 @@ section, its values:
 - list the former front hosts in `ingress.redirects` (see below);
 - keep `ingress.websocket.paths` and `global.observability.apis` to the new services only.
 
-Dev is cut over first, then staging, then prod (with validation). Dev and staging are cut over
-(MAIR-1240, MAIR-1391); prod still runs the former services. The unit tests that cover the
-chart's behaviour for the old services read `charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml`
-(dev before its cut-over) until the last environment is cut over.
+Dev is cut over first, then staging, then prod (with validation). Every environment is cut over:
+dev (MAIR-1240), staging (MAIR-1391) and prod (MAIR-1423, in `clusters/_base/prod.yaml`, so every
+prod instance follows). The unit tests that cover the chart's behaviour for the old services still
+read `charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml` (dev before its cut-over);
+they and the fixture go away once the old services leave the chart.
 
 ## Retired front hosts
 

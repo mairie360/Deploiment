@@ -54,10 +54,11 @@ values:
   - ../../../clusters/_base/prod.yaml
   - ../../../clusters/mairie360/instances/prod/values.yaml
 tests:
-  - it: all eight fronts get COOKIE_DOMAIN once, derived from the prod domain
+  - it: both fronts get COOKIE_DOMAIN once, derived from the prod domain
     templates: [charts/Fronts/templates/deployment.yaml]
     asserts:
-      - hasDocuments: { count: 8 }
+      # login-front and the single front since the cut-over (MAIR-1423)
+      - hasDocuments: { count: 2 }
       - contains:
           path: spec.template.spec.containers[0].env
           content: { name: COOKIE_DOMAIN, value: ".prod.mairie360-eip.fr" }

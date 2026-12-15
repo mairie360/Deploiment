@@ -15,12 +15,12 @@ global:
   # ansible from the vault (/mairie360/prod/cockpit-token, issued by Infra's
   # scripts/issue-cockpit-tokens.sh).
   # Needs the endpoints below: the chart refuses an enabled collector without them.
-  # Still off: prod-cockpit-secret can only be sealed once prod has received the
-  # session signing key already sealed in secrets.yaml (seal-secrets.sh refuses
-  # to reseal before that). Turn on after that promotion and a reseal.
+  # Still off: prod-cockpit-secret is sealed by the MAIR-1423 reseal, turn it
+  # on once the merged platform runs on prod and the token is checked
+  # (playbooks/verify.yml).
   observability:
     enabled: false
-    apis: ["core-api"]
+    apis: ["auth-api", "mairie360-api"]
   # Legal pages (MAIR-292): identity of the mairie to complete; retention and
   # subprocessors repeat compliance/mairie360/ (scripts/check-compliance.py).
   legal:
@@ -41,11 +41,9 @@ global:
       - { name: Scaleway Cockpit, location: "France (fr-par)", purpose: "traces techniques des APIs lorsque l'observabilité est activée (sans contenu des requêtes)" }
       - { name: Resend, location: "European Union (eu-west-1)", purpose: "envoi des e-mails de la plateforme (réinitialisation du mot de passe, invitation)" }
   domain: "prod.mairie360-eip.fr"
-  # Session tokens signed by core-api alone (audit A1): the key pair is sealed
-  # in <release>-jwt-signing-secret and every API and BFF image pinned in
-  # clusters/_base/prod.yaml verifies EdDSA. JWT_SECRET is gone, so the HS256
-  # sessions still open when this reaches prod are refused: users log in again
-  # once.
+  # Session tokens signed by auth-api alone (audit A1, merged platform): the
+  # key pair is sealed in <release>-jwt-signing-secret and every API and BFF
+  # image pinned in clusters/_base/prod.yaml verifies EdDSA.
   jwt:
     publicKey: |
       -----BEGIN PUBLIC KEY-----
@@ -57,15 +55,13 @@ global:
   # match ansible's `ingress_controller` for the host; the other prod
   # instances keep the base's nginx until their machine switches.
   ingressController: "traefik"
-  # The Postgres roles of auth-api and mairie360-api were added after this
-  # instance was sealed: Liquibase gives them a throwaway password until
-  # scripts/seal-secrets.sh runs again on the Argo CD machine (then empty this
-  # list). Neither API runs here before the cut-over to the merged platform.
-  unsealedInstances: ["auth-api", "mairie360-api"]
-  # Sender of core-api's e-mails; its domain must be verified
+  # Every instance is sealed in secrets.yaml (auth-api and mairie360-api
+  # included, re-sealed for the cut-over, MAIR-1423): no optional password left.
+  unsealedInstances: []
+  # Sender of auth-api's and mairie360-api's e-mails; its domain must be verified
   # in the Resend dashboard.
   emailFrom: "noreply@mairie360-eip.fr"
-  # Scaleway Object Storage bucket of elearning-api's course attachments.
+  # Scaleway Object Storage bucket of the course attachments (mairie360-api).
   elearningBucket: "mairie360-elearning-prod"
 
 # MAIR-620: push URLs of this instance's Cockpit data sources, from
