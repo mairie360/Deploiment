@@ -293,7 +293,7 @@ Fronts:
     login-front:
       enabled: true
       port: 5000
-      image: { repository: ghcr.io/mairie360/login-front, tag: "staging-d20fa2f" }
+      image: { repository: ghcr.io/mairie360/login-front, tag: "staging-b5d326b" }
       env:
         - name: DASHBOARD_FRONT_URL
           value: "https://app.{{ .Values.global.domain }}/"
