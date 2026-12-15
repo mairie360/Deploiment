@@ -256,7 +256,7 @@ if [ "$LEGACY" = 1 ]; then
 else
   API=mairie360-api
   API_PORT="$($K get svc "${RELEASE}-mairie360-api" -o jsonpath='{.spec.ports[0].port}' 2>/dev/null)"
-  API_PORT="${API_PORT:-3008}"
+  API_PORT="${API_PORT:-3000}"
   ALLOW_LABELS="app=mairie360-bff,app.kubernetes.io/component=bff"
   DENY_LABELS="app.kubernetes.io/component=bff"
 fi

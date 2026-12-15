@@ -84,7 +84,7 @@ global:
       message-api: { enabled: false }
       elearning-api: { enabled: false }
       auth-api:      { port: 3007 }
-      mairie360-api: { port: 3008 }
+      mairie360-api: { port: 3000 }
   bffs:
     instances:
       user-bff: { enabled: false }
