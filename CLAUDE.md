@@ -245,7 +245,6 @@ describes desired state.
 | `sealed-secrets-appset.yaml` | AppSet, clusters generator | `sealed-secrets-<cluster>` from `bootstrap/addons/sealed-secrets` (2.22.0, key renewal off) | instances only |
 | `cert-manager-appset.yaml` | AppSet, clusters generator | `cert-manager-<cluster>` from `bootstrap/addons/cert-manager` (v1.21.2) | instances only |
 | `cluster-issuer-appset.yaml` | AppSet, clusters generator | applies `bootstrap/cluster-addons/` | instances only |
-| `ingress-nginx-appset.yaml` | AppSet, clusters generator | `bootstrap/addons/ingress-nginx` (4.15.1, last release, retired upstream), default IngressClass | instances **not** labelled `mairie360.fr/ingress=traefik` |
 | `traefik-appset.yaml` | AppSet, clusters generator | `bootstrap/addons/traefik` (chart 41.6.0 = v3.7.13) | instances labelled `mairie360.fr/ingress=traefik` |
 | `image-updater-app.yaml` | Application | `argocd-image-updater` 1.3.1, pinned in the manifest, follows `main` | in-cluster (Argo CD machine) |
 | `projects.yaml` | AppProjects (wave -1) | `mairie360-platform` (the rows above) and `mairie360-instances` (the instances AppSet, ansible) | Argo CD machine |
@@ -269,16 +268,16 @@ it, which excludes the Argo CD machine itself (`in-cluster`, unlabelled) — it
 needs no public ingress, no cert-manager, no database.
 
 **The `mairie360.fr/ingress` label (MAIR-260)** picks the ingress controller
-of a machine: `traefik` → Traefik, absent or anything else → ingress-nginx.
+of a machine: `traefik` → Traefik; absent or anything else → no controller
+since MAIR-1465.
 Only one can own 80/443 (ServiceLB). Ansible writes it from the host var
-`ingress_controller` (`k8s_instance_link`, `site.yml --tags labels`). Both
-controller AppSets carry the Argo CD resources finalizer, so a flip deletes
-the old controller. The instance values must agree:
+`ingress_controller` (`k8s_instance_link`, `site.yml --tags labels`). The
+Traefik AppSet carries the Argo CD resources finalizer. The instance values must agree:
 `global.ingressController`.
 
 ### HTTPS chain
 
-`ingress-nginx-appset` or `traefik-appset` (one per machine, default
+`traefik-appset` (one per machine, default
 IngressClass; k3s's bundled Traefik stays disabled so the version is pinned
 here) → `cert-manager-appset` → `cluster-issuer-appset` (`letsencrypt-prod` /
 `-staging`, HTTP-01 solver class `traefik` by default since MAIR-795, `nginx` before) → the
@@ -319,13 +318,13 @@ kube-proxy short-circuits pod traffic to it. A provider that NATs the public
 IP instead would need k3s `node-external-ip` (ansible, `k8s_node`), not
 `hostAliases` here.
 
-**ingress-nginx is retired upstream (March 2026)**: 4.15.1 is its last
-release and gets no more security fixes. It is being replaced by Traefik one
-machine at a time (dev → staging → prod, with rollback): decision and
-procedure in `docs/adr/0001-replace-ingress-nginx.md` (accepted, MAIR-260).
-`ingress-nginx-appset.yaml` is deleted once prod has switched. Keep
-controller >= v1.13.2 while cert-manager >= 1.18 is used: its HTTP-01 solver
-Ingress uses `pathType: Exact` (MAIR-228).
+**ingress-nginx is gone (MAIR-1465)**: retired upstream in March 2026, it was
+replaced by Traefik on every machine, prod included (MAIR-1423); decision in
+`docs/adr/0001-replace-ingress-nginx.md` (MAIR-260). `ingress-nginx-appset.yaml`
+and `bootstrap/addons/ingress-nginx` were removed: a machine whose cluster
+label is not `traefik` now gets **no** ingress controller. Until ADR 0001's
+step 2 makes `traefik` the default (ansible `ingress_controller` still
+defaults to `nginx`), set `ingress_controller: traefik` on every new host.
 
 ### The umbrella chart: `charts/mairie360-stack` (v0.6.x)
 
