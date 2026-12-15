@@ -75,11 +75,11 @@ les sections, ses values :
 - listent les anciens hôtes des fronts dans `ingress.redirects` (voir plus bas) ;
 - limitent `ingress.websocket.paths` et `global.observability.apis` aux nouveaux services.
 
-Dev bascule d'abord, puis staging, puis prod (avec validation). Dev et staging sont basculés
-(MAIR-1240, MAIR-1391) ; la prod fait encore tourner les anciens services. Les tests unitaires qui couvrent le
-comportement du chart pour les anciens services lisent
-`charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml` (dev avant sa bascule) jusqu'à la
-bascule du dernier environnement.
+Dev bascule d'abord, puis staging, puis prod (avec validation). Tous les environnements sont basculés :
+dev (MAIR-1240), staging (MAIR-1391) et prod (MAIR-1423, dans `clusters/_base/prod.yaml`, donc toutes
+les instances prod suivent). Les tests unitaires qui couvrent le comportement du chart pour les anciens
+services lisent encore `charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml` (dev avant sa
+bascule) ; eux et la fixture partent quand les anciens services quittent le chart.
 
 ## Anciens hôtes des fronts
 

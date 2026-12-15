@@ -2,12 +2,12 @@ suite: MAIR-680 prod instances sign EdDSA and hold no HS256 secret
 # Renders the real prod instance files: once JWT_SECRET is gone, an instance
 # with signing off would have no way to issue a session at all.
 tests:
-  - it: "MAIR-680 prod: core-api gets JWT_PRIVATE_KEY from the sealed signing Secret"
+  - it: "MAIR-680 prod: auth-api gets JWT_PRIVATE_KEY from the sealed signing Secret"
     values:
       - ../../../clusters/_base/prod.yaml
       - ../../../clusters/mairie360/instances/prod/values.yaml
     templates: [charts/APIs/templates/deployment.yaml]
-    documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-auth-api }
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -43,12 +43,12 @@ tests:
           content: { name: JWT_PRIVATE_KEY }
           any: true
 
-  - it: "MAIR-680 client-example: a new prod instance renders with core-api signing"
+  - it: "MAIR-680 client-example: a new prod instance renders with auth-api signing (merged platform, MAIR-1423)"
     values:
       - ../../../clusters/_base/prod.yaml
       - ../../../clusters/client-example/instances/prod/values.yaml
     templates: [charts/APIs/templates/deployment.yaml]
-    documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-auth-api }
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env

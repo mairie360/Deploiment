@@ -453,13 +453,14 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
     back into the subcharts' globals. Every reader of those maps goes through
     `mairie360.declared` (umbrella `_helpers.tpl`), which drops such entries.
 
-  **Dev and staging are cut over** (only the merged platform, `auth-api` alone
-  signs, the former front hosts redirect to `app`; staging since MAIR-1391);
-  prod still runs the old services. The suites testing the chart for the old
+  **Every environment is cut over** (only the merged platform, `auth-api` alone
+  signs, the former front hosts redirect to `app`; staging since MAIR-1391,
+  prod since MAIR-1423 through `clusters/_base/prod.yaml`). The suites testing the chart for the old
   services read `tests/fixtures/legacy-platform-values.yaml` (dev before its
   cut-over), not the live dev or staging values;
-  `tests/mair_1240_cutover_dev_test.yaml` and
-  `tests/mair_1391_cutover_staging_test.yaml` check those two instances.
+  `tests/mair_1240_cutover_dev_test.yaml`,
+  `tests/mair_1391_cutover_staging_test.yaml` and
+  `tests/mair_1423_cutover_prod_test.yaml` check those instances.
   `tests/mair_1240_merged_platform_test.yaml`,
   `tests/scripts/mair_1240_verify_signers_test.sh`,
   `tests/scripts/mair_1240_seal_internal_token_test.sh`.
@@ -1061,8 +1062,9 @@ and maintaining a parallel Kind topology is what produced the earlier
   core-api signing before the verifiers know the key logs users out):
   1. `values.yaml` only, `global.jwt.publicKey` listing the current **and**
      the new block; sync, wait for every API and BFF rollout;
-  2. the new `secrets.yaml`; sync, `kubectl rollout restart` core-api (env
-     from `secretKeyRef` is read at start only);
+  2. the new `secrets.yaml`; sync, `kubectl rollout restart` the signers of
+     `global.jwt.signing.instances` (`auth-api`; the script prints one restart per
+     `SIGNING_APIS` entry, env from `secretKeyRef` is read at start only);
   3. after `JWT_TIMEOUT`, drop the old block.
   core-api refuses to start when its private key matches no block of
   `JWT_PUBLIC_KEY`. The chart has no override of the Secret name: it is

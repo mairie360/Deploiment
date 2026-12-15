@@ -639,8 +639,13 @@ if [ "$ROTATE" = "--rotate-signing-key" ]; then
   echo "       for d in \$(kubectl --context $CTX -n $NS get deploy -o name \\"
   echo "           -l 'app.kubernetes.io/component in (api,bff)'); do"
   echo "         kubectl --context $CTX -n $NS rollout status \"\$d\" || break; done"
-  echo "  2. Then commit $OUT and sync; restart core-api"
-  echo "     (kubectl --context $CTX -n $NS rollout restart deploy/${RELEASE}-core-api): it signs with the new key."
+  # MAIR-1423: restart the signers of global.jwt.signing.instances (auth-api
+  # on the merged platform); SIGNING_APIS overrides them, like verify.sh.
+  echo "  2. Then commit $OUT and sync; restart the signing APIs (${SIGNING_APIS:-auth-api}),"
+  echo "     they sign with the new key:"
+  for signer in ${SIGNING_APIS:-auth-api}; do
+    echo "       kubectl --context $CTX -n $NS rollout restart deploy/${RELEASE}-${signer}"
+  done
   echo "  3. After JWT_TIMEOUT, drop the old block from global.jwt.publicKey."
   echo "New public key:"
   printf '%s\n' "$JWTPUB" | sed 's/^/      /'
