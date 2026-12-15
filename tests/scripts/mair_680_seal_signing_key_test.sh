@@ -59,7 +59,7 @@ chmod +x "$WORK/bin/kubectl" "$WORK/bin/kubeseal"
 
 # Run seal-secrets.sh against the fake cluster; stdout+stderr in $WORK/out.
 run() {
-  (cd "$WORK/root" && PATH="$WORK/bin:$PATH" FAKE_CLUSTER="$WORK/cluster" \
+  (cd "$WORK/root" && PATH="$WORK/bin:$PATH" FAKE_CLUSTER="$WORK/cluster" SIGNING_APIS=auth-api \
     ADMIN_EMAIL=admin@example.org ADMIN_PASSWORD='$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA' \
     RESTIC_PASSWORD=restic ./scripts/seal-secrets.sh ctx org env "$@") > "$WORK/out" 2>&1
 }
