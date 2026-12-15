@@ -45,7 +45,7 @@ tests:
     asserts:
       - notMatchRegex:
           path: data["entrypoint.sh"]
-          pattern: 'user (core|project|calendar|message|elearning)-api |user [a-z]+-bff '
+          pattern: 'user (core|project|calendar|message|elearning)-api |user [a-z0-9-]+-bff '
       - matchRegex:
           path: data["entrypoint.sh"]
           pattern: 'user auth-api '

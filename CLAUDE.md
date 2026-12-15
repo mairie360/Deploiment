@@ -1062,8 +1062,9 @@ and maintaining a parallel Kind topology is what produced the earlier
   core-api signing before the verifiers know the key logs users out):
   1. `values.yaml` only, `global.jwt.publicKey` listing the current **and**
      the new block; sync, wait for every API and BFF rollout;
-  2. the new `secrets.yaml`; sync, `kubectl rollout restart` core-api (env
-     from `secretKeyRef` is read at start only);
+  2. the new `secrets.yaml`; sync, `kubectl rollout restart` the signers of
+     `global.jwt.signing.instances` (`auth-api`; the script prints one restart per
+     `SIGNING_APIS` entry, env from `secretKeyRef` is read at start only);
   3. after `JWT_TIMEOUT`, drop the old block.
   core-api refuses to start when its private key matches no block of
   `JWT_PUBLIC_KEY`. The chart has no override of the Secret name: it is
