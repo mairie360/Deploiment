@@ -34,10 +34,12 @@ app.kubernetes.io/component: frontend
 
 {{/*
 Variables injectées dans TOUS les fronts :
- - COOKIE_DOMAIN (MAIR-747), `.<global.domain>`: the session cookie shared by the
-   fronts; lib-components answers 503 on resume, refresh and logout without it
-   (NODE_ENV=production). Derived here so that no front can miss it: the instance
-   values must not declare it,
+ - COOKIE_DOMAIN (MAIR-747), `.<global.domain>`: no longer the scope of the session
+   cookies, which are host-only since MAIR-1287 (`__Host-accessToken`,
+   `__Secure-refreshToken`; Login hands the session to the single front with a
+   one-time code). It scopes the display preferences shared by the fronts and lets
+   them expire the former shared session cookies. Derived here so that no front can
+   miss it: the instance values must not declare it,
  - l'URL publique de chaque front (pour les liens inter-modules),
  - l'URL interne de chaque BFF (les fronts appellent les BFFs dans le cluster).
 */}}
@@ -53,7 +55,7 @@ Variables injectées dans TOUS les fronts :
 {{- range $frontName, $frontConfig := .Values.instances }}
 {{- if $frontConfig.enabled }}
 - name: {{ $frontName | upper | replace "-" "_" }}_URL
-  value: {{ printf "https://%s.%s/" ($frontName | lower | replace "-front" "") $domain | quote }}
+  value: {{ printf "https://%s.%s/" (include "fronts.host" (dict "name" $frontName "config" $frontConfig)) $domain | quote }}
 {{- end }}
 {{- end }}
 - name: ADMINISTRATION_FRONT_URL
@@ -66,7 +68,7 @@ Variables injectées dans TOUS les fronts :
 - name: COMMUNE_NAME
   value: {{ . | quote }}
 {{- end }}
-{{- $bffs := ((($g.bffs) | default dict).instances) | default dict }}
+{{- $bffs := include "mairie360.declared" (((($g.bffs) | default dict).instances) | default dict) | fromJson }}
 {{- range $bffName, $bffConfig := $bffs }}
 - name: {{ $bffName | upper | replace "-" "_" }}_URL
   value: {{ printf "http://%s-%s:%d" $.Release.Name ($bffName | lower) (int ($bffConfig.port | default 4000)) | quote }}
@@ -128,4 +130,36 @@ Takes { root, config }.
 - name: APP_VERSION
   value: {{ $version | quote }}
 {{- end }}
+{{- end -}}
+
+
+{{/*
+Public host label of a front: `instances.<name>.host` when set (the
+single front of the merged platform is `app`), otherwise the instance name
+without "-front". Same rule as mairie360.frontHost in the umbrella chart (the
+Ingress hosts): change both together. Takes { name, config }.
+*/}}
+{{- define "fronts.host" -}}
+{{- (.config | default dict).host | default (.name | lower | replace "-front" "") -}}
+{{- end -}}
+
+{{/*
+AUTH_API_URL: the login front signs in against the
+authentication API directly, without a BFF. Given to the fronts of
+authApiInstances only, built from global.apis.instances.auth-api (port) like
+the other in-cluster URLs; not rendered while that API is not declared there.
+An instance `env` entry of the same name wins. Takes { root, name, config }.
+*/}}
+{{- define "fronts.authApiUrl" -}}
+{{- $g := .root.Values.global | default dict -}}
+{{- $apis := include "mairie360.declared" ((($g.apis | default dict).instances) | default dict) | fromJson -}}
+{{- $auth := index $apis "auth-api" | default dict -}}
+{{- $overridden := false -}}
+{{- range (.config.env | default list) -}}
+{{- if eq .name "AUTH_API_URL" }}{{ $overridden = true }}{{ end -}}
+{{- end -}}
+{{- if and (hasKey $apis "auth-api") (has .name (.root.Values.authApiInstances | default list)) (not $overridden) -}}
+- name: AUTH_API_URL
+  value: {{ printf "http://%s-auth-api:%d" .root.Release.Name (int ($auth.port | default 3000)) | quote }}
+{{- end -}}
 {{- end -}}

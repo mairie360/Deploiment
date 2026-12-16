@@ -1,0 +1,24 @@
+suite: "MAIR-1290: the API roles may count atomically in Redis (INCR then TTL)"
+# The authentication API counts its rate-limit windows and second-factor attempts with one INCR followed by TTL
+# (API_lib incr_window), so every replica shares one budget. Without the two commands Redis refuses them and the
+# counters fall back to the memory of each replica.
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+templates: [charts/redis/templates/configmap.yaml]
+tests:
+  - it: auth-api and mairie360-api get INCR and TTL on their own keys only
+    asserts:
+      - matchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user auth-api (on|off) [^"]*~mairie360-api:\* [^"]*-@all \+get \+set \+del \+exists \+expire \+incr \+ttl'
+      - matchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user mairie360-api (on|off) [^"]*~mairie360-api:\* [^"]*-@all \+get \+set \+del \+exists \+expire \+incr \+ttl'
+  - it: no role gets a wider command set, and the default account stays off
+    asserts:
+      - notMatchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user (auth-api|mairie360-api) [^"]*\+(@all|incrby|eval|keys|flushall)'
+      - matchRegex:
+          path: data["entrypoint.sh"]
+          pattern: 'user default off resetkeys resetchannels -@all'

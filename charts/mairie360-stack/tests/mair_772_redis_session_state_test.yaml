@@ -3,7 +3,7 @@ suite: redis session states (MAIR-772)
 # a JWT it could not publish; API_lib reads it on every request and writes it
 # back with SET NX on a miss. The key is not prefixed by the role.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   - it: core-api reads and writes session:* (a missing grant fails every sign-in)
     templates: [charts/redis/templates/configmap.yaml]

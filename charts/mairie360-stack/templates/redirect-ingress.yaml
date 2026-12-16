@@ -1,0 +1,103 @@
+{{- /*
+Permanent redirects of retired front hosts (ingress.redirects: host label ->
+host label of the front that replaces it). Every request to
+https://<from>.<domain>/<anything> gets a 301 to the root of
+https://<to>.<domain>/, so bookmarks and links of the former fronts land on
+the single front instead of a TLS or 404 error.
+
+One Ingress per target host:
+  traefik -> a `redirectRegex` Middleware (permanent) attached to its routers;
+  nginx   -> nginx.ingress.kubernetes.io/permanent-redirect.
+No cert-manager annotation: the retired hosts stay in the fronts Ingress's
+tls: block (templates/ingress.yaml), which owns the certificate; this Ingress
+reuses its TLS Secret. Its backend is the target front's Service, never
+reached: the redirect answers first.
+*/ -}}
+{{- if and .Values.ingress.enabled .Values.ingress.redirects }}
+{{- $domain := required "global.domain is required by the redirect Ingresses" .Values.global.domain -}}
+{{- $fullname := include "mairie360.fullname" . -}}
+{{- $controller := include "mairie360.ingressController" . -}}
+{{- /* host label -> enabled front name */ -}}
+{{- $frontByHost := dict -}}
+{{- range $frontName, $frontConfig := .Values.Fronts.instances }}
+{{- if $frontConfig.enabled }}
+{{- $_ := set $frontByHost (include "mairie360.frontHost" (dict "name" $frontName "config" $frontConfig)) $frontName -}}
+{{- end }}
+{{- end }}
+{{- /* target host label -> list of retired host labels */ -}}
+{{- $byTarget := dict -}}
+{{- range $from, $to := .Values.ingress.redirects }}
+{{- if hasKey $frontByHost $from }}
+{{- fail (printf "ingress.redirects.%s: %s.%s is still served by the enabled front %s" $from $from $domain (get $frontByHost $from)) }}
+{{- end }}
+{{- if not (hasKey $frontByHost $to) }}
+{{- fail (printf "ingress.redirects.%s points at %s, which no enabled front serves" $from $to) }}
+{{- end }}
+{{- $_ := set $byTarget $to (append (get $byTarget $to | default list) $from) -}}
+{{- end }}
+{{- range $to := keys $byTarget | sortAlpha }}
+{{- /* Middleware and Ingress share this name: past 63 characters, a hash of
+the target keeps two targets from colliding after truncation. */ -}}
+{{- $name := printf "%s-redirect-%s" $fullname $to }}
+{{- if gt (len $name) 63 }}
+{{- $name = printf "%s-%s" ($name | trunc 54 | trimSuffix "-") (sha256sum $to | trunc 8) }}
+{{- end }}
+{{- $target := printf "https://%s.%s/" $to $domain }}
+{{- if eq $controller "traefik" }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "mairie360.labels" $ | nindent 4 }}
+  annotations:
+    # Before the Ingress (wave 5) that references it.
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  redirectRegex:
+    regex: "^https?://[^/]+(/.*)?$"
+    replacement: {{ $target | quote }}
+    permanent: true
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "mairie360.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+    {{- if eq $controller "traefik" }}
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: {{ printf "%s-%s@kubernetescrd" $.Release.Namespace $name | quote }}
+    {{- else }}
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/permanent-redirect: {{ $target | quote }}
+    {{- end }}
+spec:
+  ingressClassName: {{ include "mairie360.ingressClassName" $ | quote }}
+  tls:
+    - hosts:
+        {{- range $from := get $byTarget $to | sortAlpha }}
+        - {{ printf "%s.%s" $from $domain | quote }}
+        {{- end }}
+      secretName: {{ $.Values.ingress.tlsSecretName | default (printf "%s-fronts-tls" $fullname) }}
+  rules:
+    {{- range $from := get $byTarget $to | sortAlpha }}
+    - host: {{ printf "%s.%s" $from $domain | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ printf "%s-%s" $.Release.Name (get $frontByHost $to | lower) }}
+                port:
+                  number: 80
+    {{- end }}
+{{- end }}
+{{- end }}

@@ -1,5 +1,6 @@
 {{- /*
-MAIR-680 (audit A1): session tokens signed by core-api alone.
+MAIR-680 (audit A1): session tokens signed by core-api alone (by
+the instances of global.jwt.signing.instances, auth-api after the cut-over).
 
 Render guards on global.jwt (the APIs and BFFs charts inject the keys):
   - publicKey is required: since JWT_SECRET was removed it is the only way
@@ -14,7 +15,8 @@ Render guards on global.jwt (the APIs and BFFs charts inject the keys):
   - signing.enabled needs publicKey: core-api (API_lib) refuses to start with
     a JWT_PRIVATE_KEY no key of JWT_PUBLIC_KEY matches, and the other services
     could not verify the tokens it signs;
-  - an enabled core-api needs signing.enabled: without JWT_SECRET its private
+  - an enabled signing instance (core-api, auth-api) needs
+    signing.enabled: without JWT_SECRET its private
     key is the only way to issue a session, so nobody could log in.
 
 The signing Secret itself is a SealedSecret of secrets.yaml
@@ -47,9 +49,13 @@ The signing Secret itself is a SealedSecret of secrets.yaml
 {{- end }}
 {{- end }}
 {{- $apis := .Values.APIs | default dict }}
-{{- $core := (($apis.instances | default dict) | dig "core-api" dict) | default dict }}
-{{- if and $apis.enabled $core.enabled (not $signing.enabled) }}
-{{- fail "global.jwt.signing.enabled must be true while core-api is enabled: JWT_SECRET is gone, its private key is the only way to issue a session. Seal the key pair with scripts/seal-secrets.sh" }}
+{{- /* Same rule for every instance of global.jwt.signing.instances
+     (core-api, then auth-api in the merged platform). */}}
+{{- range $signer := ($signing.instances | default (list "core-api")) }}
+{{- $cfg := (($apis.instances | default dict) | dig $signer dict) | default dict }}
+{{- if and $apis.enabled $cfg.enabled (not $signing.enabled) }}
+{{- fail (printf "global.jwt.signing.enabled must be true while %s is enabled: JWT_SECRET is gone, its private key is the only way to issue a session. Seal the key pair with scripts/seal-secrets.sh" $signer) }}
+{{- end }}
 {{- end }}
 {{- if $signing.enabled }}
 {{- $services := 0 }}

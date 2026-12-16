@@ -42,9 +42,9 @@ jobs:
       - name: Run Gitleaks on the new commits
         uses: mairie360/CICD/actions/security/gitleaks@v5.14.3
 
-  # ================================
+  # =========================
   # 🧱 JOB 1 : Validation & Qualité
-  # ================================
+  # =========================
   helm-validation:
     name: Lint & Template Validation
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
-          version: v4.3.2
+          version: v4.3.3
 
       - name: Helm dependency build
         run: helm dependency build ./charts/mairie360-stack
@@ -152,6 +152,10 @@ jobs:
       - name: Test the external attack scenarios
         run: python3 -m unittest discover -s tests/security -v
 
+      # Jira acceptance tickets moved with the staging / prod branches.
+      - name: Test the Jira recette sync
+        run: python3 -m unittest discover -s tests/jira -v
+
       # Every instance must start before argocd-image-updater's first pass
       # (MAIR-172): tags follow the image-updater's family for the env and
       # exist on their registry. skopeo is preinstalled on ubuntu-latest.
@@ -201,9 +205,9 @@ jobs:
       - name: Script tests
         run: for t in tests/scripts/*_test.sh; do echo "== $t"; "$t" || exit 1; done
 
-  # # ================================
+  # # =========================
   # # ⚙️ JOB 2 : Tests Fonctionnels (Matrix)
-  # # ================================
+  # # =========================
   # helm-tests:
   #   name: Functional Tests
   #   needs: helm-validation

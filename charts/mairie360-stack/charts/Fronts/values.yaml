@@ -63,11 +63,23 @@ trustIngressIpHeadersInstances:
 legalConfigInstances:
   - login-front
 
+# Fronts that sign in against the authentication API directly and get
+# AUTH_API_URL, once global.apis.instances declares
+# auth-api. The login front is the only one: the single front renews and ends
+# sessions through its BFF.
+authApiInstances:
+  - login-front
+
 # Set per environment:
 #   instances:
 #     login-front:
 #       enabled: true
 #       port: 5000
 #       image: { repository: ghcr.io/mairie360/login-front, tag: "dev-abc1234" }
+#     mairie360-front:
+#       enabled: true
+#       port: 5000
+#       host: app        # public host label (default: the name without "-front")
+#       image: { repository: ghcr.io/mairie360/mairie360-front, tag: "dev-abc1234" }
 # COOKIE_DOMAIN is not set here: fronts.commonEnv derives `.<global.domain>` for every front (MAIR-747).
 instances: {}

@@ -14,7 +14,7 @@ DIR="$ROOT/clusters/$ORG/instances/dev"
 trap 'rm -rf "$ROOT/clusters/$ORG"' EXIT
 mkdir -p "$DIR"
 
-# dev's values with CloudNativePG on, and dev's sealed secrets (no superuser yet).
+# dev's values with CloudNativePG on, and dev's sealed secrets without the superuser.
 python3 - "$ROOT/clusters/mairie360/instances/dev/values.yaml" "$DIR/values.yaml" <<'EOF'
 import sys, yaml
 values = yaml.safe_load(open(sys.argv[1]))
@@ -23,7 +23,17 @@ db["engine"] = "cnpg"
 db["cnpg"] = {"enabled": True, "backup": {"s3": {"endpoint": "https://s3.fr-par.scw.cloud", "bucket": "mairie360-backups-dev"}}}
 yaml.safe_dump(values, open(sys.argv[2], "w"), sort_keys=False)
 EOF
-cp "$ROOT/clusters/mairie360/instances/dev/secrets.yaml" "$DIR/secrets.yaml"
+# dev seals its superuser Secret since its last re-seal: drop that entry so the
+# copy is an instance sealed before CloudNativePG.
+python3 - "$ROOT/clusters/mairie360/instances/dev/secrets.yaml" "$DIR/secrets.yaml" <<'EOF'
+import re, sys
+head, *entries = re.split(r"(?m)^  - \|\n", open(sys.argv[1]).read())
+kept = [e for e in entries if not re.search(r"(?m)^      name: dev-database-superuser$", e)]
+open(sys.argv[2], "w").write(head + "".join("  - |\n" + e for e in kept))
+EOF
+if grep -q "name: dev-database-superuser" "$DIR/secrets.yaml"; then
+  echo "  FAIL  the copy still seals dev-database-superuser"; exit 1
+fi
 
 failed=0
 out="$("$ROOT/scripts/check-instance-secrets.sh" "clusters/$ORG/instances/dev" 2>&1)"

@@ -40,6 +40,42 @@ spec:
       imagePullSecrets:
         - name: {{ . }}
       {{- end }}
+      {{- with $.Values.waitForDb }}
+      {{- if .enabled }}
+      # The API panics when Postgres does not answer within 30 s (API_lib), and
+      # the restart backoff then delays it for minutes once the database is
+      # back (after a reboot of the machine, for instance). Start it only once
+      # Postgres accepts connections.
+      initContainers:
+        - name: wait-for-db
+          image: "{{ .image.repository }}:{{ .image.tag }}"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
+          env:
+            - name: DB_HOST
+              value: {{ printf "%s-database" $.Release.Name | quote }}
+            - name: DB_PORT
+              value: "5432"
+            # The uid 65532 has no passwd entry: without a user name libpq
+            # cannot build the startup packet and pg_isready never succeeds.
+            # No password is sent, the ping only checks that Postgres answers.
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "apis.dbSecretName" $ }}
+                  key: POSTGRES_USER
+          command:
+            - sh
+            - -c
+            - |
+              until pg_isready -q -h "$DB_HOST" -p "$DB_PORT"; do
+                echo "Waiting for Postgres at $DB_HOST:$DB_PORT..."; sleep 2
+              done
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+      {{- end }}
+      {{- end }}
       containers:
         - name: {{ $apiName }}
           image: "{{ $apiConfig.image.repository }}:{{ required (printf "APIs.instances.%s.image.tag est obligatoire (pas de :latest)" $apiName) $apiConfig.image.tag }}"

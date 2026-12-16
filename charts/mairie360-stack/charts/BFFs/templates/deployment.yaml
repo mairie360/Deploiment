@@ -30,7 +30,9 @@ spec:
     spec:
       automountServiceAccountToken: {{ $.Values.automountServiceAccountToken }}
       terminationGracePeriodSeconds: {{ $.Values.terminationGracePeriodSeconds }}
-      {{- with $.Values.podSecurityContext }}
+      {{- /* The single BFF is a Rust image running as uid 10001, the
+           Node BFFs run as `node` (1000): an instance may set its own. */}}
+      {{- with ($bffConfig.podSecurityContext | default $.Values.podSecurityContext) }}
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}

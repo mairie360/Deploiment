@@ -3,7 +3,7 @@ suite: shell information of the fronts (MAIR-844)
 # the commune name (COMMUNE_NAME, from global.legal.mairie.name, MAIR-1109);
 # both are runtime env vars.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 templates: [charts/Fronts/templates/deployment.yaml]
 tests:
   - it: MAIR-844 message-front gets the image tag as APP_VERSION

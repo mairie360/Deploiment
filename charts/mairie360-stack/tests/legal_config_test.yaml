@@ -3,7 +3,7 @@ suite: legal pages configuration of the fronts (MAIR-292)
 # LEGAL_CONFIG (global.legal as JSON, read at request time); the other fronts
 # only link there through LOGIN_FRONT_URL.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 templates: [charts/Fronts/templates/deployment.yaml]
 tests:
   - it: login-front gets global.legal as LEGAL_CONFIG

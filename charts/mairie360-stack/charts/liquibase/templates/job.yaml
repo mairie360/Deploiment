@@ -87,12 +87,16 @@ spec:
             {{- if $complianceOn }}
             {{- $roles = append $roles "compliance-api" }}
             {{- end }}
+            {{- $unsealed := $g.unsealedInstances | default list }}
             {{- range $role := $roles }}
             - name: {{ include "liquibase.rolePasswordKey" $role }}
               valueFrom:
                 secretKeyRef:
                   name: {{ include "liquibase.dbSecretName" $ }}
                   key: {{ include "liquibase.rolePasswordKey" $role }}
+                  {{- if has $role $unsealed }}
+                  optional: true
+                  {{- end }}
             {{- end }}
             # MAIR-170: the admin account (users.id = 1) e-mail/password.
             # MAIR-414: required unless adminAccount.required is false (e2e,
@@ -159,6 +163,15 @@ spec:
                 '') echo "TEST_ACCOUNTS_PASSWORD is not sealed: the test accounts are not seeded (scripts/seal-secrets.sh)" >&2 ;;
                 *) echo "TEST_ACCOUNTS_PASSWORD is not an argon2id hash: re-run scripts/seal-secrets.sh" >&2; exit 1 ;;
               esac
+              {{- end }}
+              {{- range $role := $roles }}
+              {{- if has $role $unsealed }}
+              # {{ $role }} was added after this instance was sealed
+              # (global.unsealedInstances): until scripts/seal-secrets.sh seals
+              # its password, the role gets a random one, thrown away like the
+              # compliance_api one above, so the migration does not stop.
+              : "${{ "{" }}{{ include "liquibase.rolePasswordKey" $role }}:=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'){{ "}" }}"
+              {{- end }}
               {{- end }}
               exec liquibase --changelog-file={{ .Values.changelogFile }} update
                 {{- range $role := $roles }} \
