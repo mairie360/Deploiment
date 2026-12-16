@@ -123,8 +123,9 @@ for how the CNI itself is installed.
 
 - **Aucun secret en clair dans Git.** Uniquement des `SealedSecret`, dont la clé
   est propre à chaque machine.
-- **No mobile image tag.** The tag is required and must exist: `dev-<sha>` on
-  dev, `staging-<sha>` on staging, a published semver elsewhere, never
+- **No mobile image tag.** The tag is required and must exist: `X.Y.Z-dev.N` on
+  dev, `X.Y.Z-rc.N` on staging (MAIR-1272; the former `dev-<sha>` /
+  `staging-<sha>` are still accepted), a published semver elsewhere, never
   `latest` / `*-latest`. On dev and staging, `argocd-image-updater` moves it
   forward by committing here (MAIR-444); prod's only moves through a reviewed
   commit and a `Promote` (MAIR-186);

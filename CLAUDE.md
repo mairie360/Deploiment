@@ -55,7 +55,8 @@ for c in bootstrap/addons/*/; do ./scripts/addon-deps.sh "$c" && helm template "
 helm dependency build ./charts/mairie360-stack
 
 # Every rendered image exists on its registry and follows its env's tag family
-# (dev-<sha> / staging-<sha> / semver). Needs skopeo; --offline = policy only.
+# (X.Y.Z-dev.N / X.Y.Z-rc.N / semver, or the former dev-<sha> / staging-<sha>,
+# MAIR-1272). Needs skopeo; --offline = policy only.
 ./scripts/check-image-tags.sh
 
 # Every Secret / key the pods reference is sealed in the instance's
@@ -150,7 +151,8 @@ headers, link text, emoji); `.github/workflows/release-note.yml` publishes it as
 When `staging` or `prod` moves, `.github/workflows/jira-recette-sync.yaml` compares the image tags
 of the mairie360 instance of that environment before and after (base, `values.yaml`, `images.yaml`,
 merged like the instances AppSet), lists the commits of each moved image's repository between the
-two tags (GitHub compare: `dev-/staging-<sha>` → that commit, `X.Y.Z` → `vX.Y.Z`; `IMAGE_REPOS`
+two tags (GitHub compare: `dev-/staging-<sha>` → that commit, `X.Y.Z-dev.N` / `X.Y.Z-rc.N` → the
+commit of the image's `org.opencontainers.image.revision` label on GHCR (MAIR-1272), `X.Y.Z` → `vX.Y.Z`; `IMAGE_REPOS`
 maps image → repo, add a new service there) and posts their MAIR keys to the n8n workflow
 « Recette Jira : synchro des promotions Deploiment » (webhook `recette-jira-sync`, header
 `X-Auth-Header`). n8n holds the Jira credentials and moves the linked REC tickets forward:
@@ -991,13 +993,17 @@ and maintaining a parallel Kind topology is what produced the earlier
 - `helm lint` on subcharts standalone fails (they need umbrella `global.*`);
   CI lints the umbrella only and validates subcharts through the per-env render.
 - **Instance image tags must exist without the image-updater (MAIR-172).**
-  The CICD `docker-release` action pushes `dev-<sha>` + `dev`, then
-  `staging-<sha>` + `staging`, then `<version>` + `latest`; `dev-latest` /
+  The CICD `docker-release` action pushes `X.Y.Z-dev.N` + `dev`, then
+  `X.Y.Z-rc.N` + `staging` (same digest, same N), then `<version>` + `latest`
+  (mairie360/CICD MAIR-1270; the previous major pushed `dev-<sha>` /
+  `staging-<sha>`, still accepted while the service repos move); `dev-latest` /
   `staging-latest` are no longer pushed and point at stale images (on
   2026-09-22 `core-api:dev-latest` crashed on glibc, three fronts had no
   `staging-latest` at all). The mobile `dev` / `staging` tags are not an
   option either: the BFFs, `database` and `liquibase-migrations` do not push
-  them yet. So dev/staging values pin an explicit `<env>-<sha>` (the family
+  them yet. So dev/staging values pin an explicit `X.Y.Z-dev.N` / `X.Y.Z-rc.N`
+  (or a former `<env>-<sha>`; MAIR-1272: `scripts/check-image-tags.sh`,
+  `tests/scripts/mair_1272_prerelease_tags_test.sh`) (the family
   `image_updater_policies` tracks, `newest-build` then moves it forward) and
   prod/client values a published semver. Since MAIR-444 the image-updater also moves `database` /
   `liquibase`, and writes to git: dev through auto-merged `chore(deps)` PRs
@@ -1011,7 +1017,9 @@ and maintaining a parallel Kind topology is what produced the earlier
   `mair_444_promote_mode_test.sh`. Prod has no
   image-updater (MAIR-186): its tags only move through a commit here. On GHCR
   several `<env>-<sha>` of one image can share the same `Created` date
-  (build cache): pick by commit date, not by `Created`.
+  (build cache): pick by commit date, not by `Created` (the `N` of
+  `X.Y.Z-dev.N` orders the commits of `main`). The commit of a prerelease tag
+  is the image's `org.opencontainers.image.revision` label.
 - **Front image name mismatch**: the values key is `project-front` but the image
   is `ghcr.io/mairie360/projects-front` (plural). The image-updater alias follows
   the key, the `image-list` entry follows the image.
