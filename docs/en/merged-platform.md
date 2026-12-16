@@ -37,8 +37,9 @@ An instance can run both platforms at once (dev does): the new services are plai
   BFF cannot reach them. `global.compliance.callers` lists who may call `compliance-api`.
   `mairie360-api` has accounts erased by `compliance-api`: with `global.compliance.enabled`, both get
   `COMPLIANCE_API_TOKEN` (`<release>-app-secrets`, generated once by `scripts/seal-secrets.sh`) and
-  the callers `COMPLIANCE_API_URL`. `mairie360-api` refuses to start without them: turn the
-  compliance service on (and re-seal) before deploying a `mairie360-api` that erases through it.
+  the callers `COMPLIANCE_API_URL`. `mairie360-api` refuses to start without them: before deploying a `mairie360-api` that
+  erases through it, set `global.compliance.enabled`, add an enabled `APIs.instances.compliance-api`
+  entry with its image (the switch alone deploys no compliance service) and re-seal.
 
 ## Secrets added after an instance was sealed
 

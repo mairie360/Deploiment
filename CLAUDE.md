@@ -672,8 +672,9 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   by `scripts/seal-secrets.sh` like `INTERNAL_API_TOKEN`) and every API of
   `global.compliance.callers` gets the same token plus `COMPLIANCE_API_URL`,
   only while `global.compliance.enabled`. mairie360-api refuses to start
-  without both, so an instance running it needs the compliance service on
-  and a re-seal first. `tests/mair_1314_compliance_token_test.yaml`,
+  without both, so an instance running it needs `global.compliance.enabled`,
+  an enabled `APIs.instances.compliance-api` entry with its image, and a
+  re-seal first. `tests/mair_1314_compliance_token_test.yaml`,
   `tests/scripts/mair_1314_seal_compliance_token_test.sh`.
 - **Sync waves**: `-2` NetworkPolicies → `-1` Secrets/ConfigMaps/RBAC → `0`
   data (Postgres, Redis) → `1` migrations, the backup
