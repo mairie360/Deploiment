@@ -1,0 +1,27 @@
+suite: "MAIR-1292: staging and prod refuse session tokens without a sid"
+# A token without `sid` cannot be revoked, so the APIs of staging and prod refuse it (API_lib JWT_REQUIRE_SESSION).
+# The chart default stays off for the test stacks and dev, which still forge tokens by hand.
+templates: [charts/APIs/templates/deployment.yaml]
+tests:
+  - it: off by default, no JWT_REQUIRE_SESSION rendered
+    values:
+      - fixtures/legacy-platform-values.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: JWT_REQUIRE_SESSION, value: "true" }
+  - it: staging sets JWT_REQUIRE_SESSION=true on every API
+    values:
+      - ../../../clusters/mairie360/instances/staging/values.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: JWT_REQUIRE_SESSION, value: "true" }
+  - it: prod (shared base) sets JWT_REQUIRE_SESSION=true on every API
+    values:
+      - ../../../clusters/_base/prod.yaml
+      - ../../../clusters/mairie360/instances/prod/values.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: JWT_REQUIRE_SESSION, value: "true" }

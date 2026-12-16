@@ -46,8 +46,8 @@ expect fail "sealed-secrets revision not read from the cluster annotation" "$(mu
 expect fail "cluster-issuers without goTemplate" "$(mutate gotemplate appsets/cluster-issuer-appset.yaml \
   "s.replace('  goTemplate: true\n', '')")"
 
-expect fail "ingress-nginx read outside bootstrap/" "$(mutate path appsets/ingress-nginx-appset.yaml \
-  "s.replace('path: bootstrap/addons/ingress-nginx', 'path: charts/ingress-nginx')")"
+expect fail "traefik read outside bootstrap/" "$(mutate path appsets/traefik-appset.yaml \
+  "s.replace('path: bootstrap/addons/traefik', 'path: charts/traefik')")"
 
 expect fail "an IP in cert-manager's values (MAIR-157)" "$(mutate ip addons/cert-manager/values.yaml \
   "s + '\n# dns01 resolver 51.15.0.1\n'")"

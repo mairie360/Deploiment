@@ -28,13 +28,18 @@ import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OWNER = "mairie360"
-# Every service repo of the platform, in promotion order (Email/Files are not maintained).
+# Every service repo of the merged platform (MAIR-1240), in promotion order: the database, the
+# authentication API (the business API's stacks run it), the business and compliance APIs, the
+# BFF, then the fronts. The former microservices stay in prod until its cut-over but are no longer
+# released: a release only promotes these repos.
 REPOS = [
     "Database",
-    "Core_API", "Project_API", "Calendar_API", "Message_API", "ELearning_API", "Compliance_API",
-    "BFF_user", "BFF_Project", "BFF_Calendar", "BFF_Message", "BFF_Elearning", "BFF_Dashboard", "BFF_Settings",
-    "Login_Web_Service", "Administrator_Web_Service", "Projects_Web_Service", "Calendars_Web_Service",
-    "Messages_Web_Service", "Elearning_Web_Service", "Dashboard_Web_Service", "Settings_Web_Service",
+    "Auth_API",
+    "Mairie360_API",
+    "Compliance_API",
+    "Mairie360_BFF",
+    "Login_Web_Service",
+    "Mairie360_Web_Service",
 ]
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 SHA = re.compile(r"^[0-9a-f]{40}$")

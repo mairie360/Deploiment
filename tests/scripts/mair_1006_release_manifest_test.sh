@@ -37,7 +37,7 @@ expect_exit() { # expect_exit <code> <description> <args...>
 expect_exit 0 "new builds a manifest" new 1.0.0 --out "$TMP/out"
 M="$TMP/out/1.0.0.yaml"
 if grep -q "sha: $(printf 'a%.0s' {1..40})" "$M" && ! grep -q ffffffff "$M"; then ok "journal commit left out"; else ko "journal commit left out"; fi
-if [ "$(grep -c '^  [A-Za-z_]*:$' "$M")" = 22 ]; then ok "22 repos"; else ko "22 repos"; fi
+if [ "$(grep -c '^  [A-Za-z0-9_]*:$' "$M")" = 7 ]; then ok "7 repos"; else ko "7 repos"; fi
 grep -q "dev_tag: dev-aaaaaaa" "$M" && ok "dev tag" || ko "dev tag"
 expect_exit 2 "new never rewrites a manifest" new 1.0.0 --out "$TMP/out"
 expect_exit 0 "check accepts it" check "$M"
@@ -47,13 +47,13 @@ sed 's/^version: .*/version: "1.0.1"/' "$M" > "$TMP/out/1.0.0-wrong.yaml"
 expect_exit 1 "file name must match the version" check "$TMP/out/1.0.0-wrong.yaml"
 python3 - "$M" "$TMP/out/missing/1.0.0.yaml" <<'PY'
 import sys, yaml, os
-m = yaml.safe_load(open(sys.argv[1])); del m["repos"]["Settings_Web_Service"]
+m = yaml.safe_load(open(sys.argv[1])); del m["repos"]["Mairie360_Web_Service"]
 os.makedirs(os.path.dirname(sys.argv[2])); yaml.safe_dump(m, open(sys.argv[2], "w"))
 PY
 expect_exit 1 "a missing repo is refused" check "$TMP/out/missing/1.0.0.yaml"
 python3 - "$M" "$TMP/out/tag/1.0.0.yaml" <<'PY'
 import sys, yaml, os
-m = yaml.safe_load(open(sys.argv[1])); m["repos"]["Core_API"]["dev_tag"] = "dev-1234567"; m["repos"]["BFF_user"]["semver"] = "latest"
+m = yaml.safe_load(open(sys.argv[1])); m["repos"]["Mairie360_API"]["dev_tag"] = "dev-1234567"; m["repos"]["Mairie360_BFF"]["semver"] = "latest"
 os.makedirs(os.path.dirname(sys.argv[2])); yaml.safe_dump(m, open(sys.argv[2], "w"))
 PY
 expect_exit 1 "dev_tag and semver are checked" check "$TMP/out/tag/1.0.0.yaml"
@@ -62,7 +62,7 @@ for case in b:behind c:unknown; do
   python3 - "$M" "$TMP/out/$letter/1.0.0.yaml" "$letter" <<'PY'
 import sys, yaml, os
 m = yaml.safe_load(open(sys.argv[1])); sha = sys.argv[3] * 40
-m["repos"]["Core_API"].update(sha=sha, dev_tag="dev-" + sha[:7])
+m["repos"]["Mairie360_API"].update(sha=sha, dev_tag="dev-" + sha[:7])
 os.makedirs(os.path.dirname(sys.argv[2])); yaml.safe_dump(m, open(sys.argv[2], "w"))
 PY
   expect_exit 0 "format of a ${case#*:} sha is valid offline" check "$TMP/out/$letter/1.0.0.yaml"

@@ -38,7 +38,7 @@ global:
   apis:
     instances:
       auth-api:      { port: 3007 }
-      mairie360-api: { port: 3008 }
+      mairie360-api: { port: 3000 }
   bffs:
     instances:
       mairie360-bff: { port: 4009, redis: false }

@@ -5,68 +5,49 @@ values:
   - ../../../clusters/_base/prod.yaml
   - ../../../clusters/client-example/instances/prod/values.yaml
 tests:
-  - it: all eight enabled SSO fronts get the instance's shared COOKIE_DOMAIN
+  - it: both enabled SSO fronts (login and the single front, MAIR-1423) get the instance's shared COOKIE_DOMAIN
     templates: [charts/Fronts/templates/deployment.yaml]
     asserts:
-      - hasDocuments: { count: 8 }
+      - hasDocuments: { count: 2 }
       - contains:
           path: spec.template.spec.containers[0].env
           content: { name: COOKIE_DOMAIN, value: ".mairie360.ville-exemple.fr" }
           count: 1
 
-  - it: every SSO front follows an overridden instance domain without a hardcoded host
+  - it: both SSO fronts follow an overridden instance domain without a hardcoded host
     templates: [charts/Fronts/templates/deployment.yaml]
     set:
       global.domain: sso.example.test
     asserts:
-      - hasDocuments: { count: 8 }
+      - hasDocuments: { count: 2 }
       - contains:
           path: spec.template.spec.containers[0].env
           content: { name: COOKIE_DOMAIN, value: ".sso.example.test" }
           count: 1
 
-  # MAIR-794: admin.<domain> answered Traefik's 404 because the base kept admin-front disabled.
-  - it: MAIR-794 admin-front is deployed on prod at a published release
-    templates: [charts/Fronts/templates/deployment.yaml]
-    documentSelector: { path: metadata.name, value: RELEASE-NAME-admin-front }
+  # MAIR-794 kept admin.<domain> answering; since the cut-over (MAIR-1423) the
+  # administration is a section of the single front and admin.<domain> redirects to it.
+  - it: MAIR-1423 admin.<domain> answers a 301 to the single front, over the fronts certificate
+    templates: [templates/redirect-ingress.yaml]
     asserts:
-      - matchRegex:
-          path: spec.template.spec.containers[0].image
-          pattern: '^ghcr\.io/mairie360/administrator-front:[0-9]+\.[0-9]+\.[0-9]+$'
-
-  - it: MAIR-794 admin.<domain> is routed and covered by the fronts certificate on prod
-    templates: [templates/ingress.yaml]
-    asserts:
-      - equal:
-          path: spec.rules[0].host
-          value: admin.mairie360.ville-exemple.fr
       - contains:
           path: spec.tls[0].hosts
           content: admin.mairie360.ville-exemple.fr
+          any: true
 
-  # MAIR-794: admin.<domain> answered Traefik's 404 because the base kept admin-front disabled.
-  - it: MAIR-794 admin-front is deployed on prod at a published release
+  - it: MAIR-1423 app.<domain> serves the single front at a published release
     templates: [charts/Fronts/templates/deployment.yaml]
-    documentSelector: { path: metadata.name, value: RELEASE-NAME-admin-front }
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-front }
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: '^ghcr\.io/mairie360/administrator-front:[0-9]+\.[0-9]+\.[0-9]+$'
+          pattern: '^ghcr\.io/mairie360/mairie360-front:[0-9]+\.[0-9]+\.[0-9]+$'
 
-  - it: MAIR-794 admin.<domain> is routed and covered by the fronts certificate on prod
-    templates: [templates/ingress.yaml]
-    asserts:
-      - equal:
-          path: spec.rules[0].host
-          value: admin.mairie360.ville-exemple.fr
-      - contains:
-          path: spec.tls[0].hosts
-          content: admin.mairie360.ville-exemple.fr
-
-  # MAIR-612: core-api sends through the Resend API (MAIR-522) from no-reply@<EMAIL_DOMAIN>.
-  - it: core-api's PUBLIC_URL and EMAIL_DOMAIN come from the instance
+  # MAIR-612: auth-api sends through the Resend API (MAIR-522) from no-reply@<EMAIL_DOMAIN>
+  # (core-api before prod's cut-over, MAIR-1423).
+  - it: auth-api's PUBLIC_URL and EMAIL_DOMAIN come from the instance
     templates: [charts/APIs/templates/deployment.yaml]
-    documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-auth-api }
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -78,9 +59,9 @@ tests:
           path: spec.template.spec.containers[0].env
           content: { name: EMAIL_SENDER_NAME, value: "Mairie360" }
 
-  - it: elearning-api's bucket comes from the instance
+  - it: mairie360-api's course attachment bucket comes from the instance
     templates: [charts/APIs/templates/deployment.yaml]
-    documentSelector: { path: metadata.name, value: RELEASE-NAME-elearning-api }
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
