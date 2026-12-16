@@ -16,7 +16,8 @@
 #
 # and fails (::error:: on stderr) on any other path. Staging may be ahead of
 # main by argocd-image-updater commits only, i.e. commits that edit nothing
-# but clusters/<org>/instances/staging/images.yaml, and main must never edit
+# but clusters/<org>/instances/staging/images.yaml, and nothing in it but
+# image tags (scripts/check-image-tag-only.py), and main must never edit
 # that file, so the merge cannot conflict. Prod only fast-forwards.
 # Runs in a clone with both commits fetched.
 # =============================================================================
@@ -65,6 +66,11 @@ if [ "$TARGET" != "staging" ] || [ -n "$OTHER" ]; then
   [ -z "$OTHER" ] || echo "::error::Changed only on $TARGET: $(echo $OTHER)" >&2
   diverged
 fi
+# The file name is not enough, its content must be image tags only
+# (argocd-image-updater's writes), or a commit pushed onto staging with the
+# Deploiment token could slip any value into the merge.
+"$(dirname "$0")/check-image-tag-only.py" "$BASE" "$CURRENT" "$IMAGES_RE" >/dev/null \
+  || err "staging's images.yaml changes more than image tags since $BASE: review it by hand."
 if touched "$BASE..$SHA" | grep -qE "$IMAGES_RE"; then
   err "$SHA edits a staging images.yaml on main: only argocd-image-updater writes it, on staging."
 fi

@@ -244,7 +244,7 @@ describes desired state.
 |---|---|---|---|
 | `sealed-secrets-appset.yaml` | AppSet, clusters generator | `sealed-secrets-<cluster>` from `bootstrap/addons/sealed-secrets` (2.22.0, key renewal off) | instances only |
 | `cert-manager-appset.yaml` | AppSet, clusters generator | `cert-manager-<cluster>` from `bootstrap/addons/cert-manager` (v1.21.2) | instances only |
-| `cluster-issuer-appset.yaml` | AppSet, clusters generator | applies `bootstrap/cluster-addons/` | instances only |
+| `cluster-issuer-appset.yaml` | AppSet, clusters generator | applies `bootstrap/cluster-addons/` (ClusterIssuers, and the ValidatingAdmissionPolicy refusing any binding to cluster-admin/admin/edit outside kube-system, `tests/scripts/mair_1298_*` on a k3s container) | instances only |
 | `traefik-appset.yaml` | AppSet, clusters generator | `bootstrap/addons/traefik` (chart 41.6.0 = v3.7.13) | instances labelled `mairie360.fr/ingress=traefik` |
 | `image-updater-app.yaml` | Application | `argocd-image-updater` 1.3.1, pinned in the manifest, follows `main` | in-cluster (Argo CD machine) |
 | `projects.yaml` | AppProjects (wave -1) | `mairie360-platform` (the rows above) and `mairie360-instances` (the instances AppSet, ansible) | Argo CD machine |
@@ -464,7 +464,9 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   `tests/scripts/mair_1240_verify_signers_test.sh`,
   `tests/scripts/mair_1240_seal_internal_token_test.sh`.
 - **`extraObjects`** renders raw manifests through `tpl`; this is how each
-  environment's `secrets.yaml` (SealedSecrets) is injected.
+  environment's `secrets.yaml` (SealedSecrets) is injected. Every YAML document
+  of every item must be a `bitnami.com/v1alpha1` `SealedSecret`, or the render
+  fails (`secrets_test.yaml`): no other object can be slipped in through values.
 - `templates/ingress.yaml` creates **one Ingress for all enabled fronts**:
   host = `<frontName minus "-front">.<global.domain>`, or
   `<Fronts.instances.<n>.host>.<global.domain>` when set. **Everything
@@ -654,9 +656,8 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   `observability.metricResourceLabels` (pod, container, namespace,
   environment, service) onto every data point, or all pods share one series.
   `kubeletStats.utilizationMetrics` adds usage as a share of requests and
-  limits; it reads the pod specs (`nodes/pods`), and on k3s < 1.33
-  `nodes/proxy` (`grantNodesProxy`, the whole kubelet API, accepted on
-  2026-11-20; drop it once the machines run >= 1.33). One switch,
+  limits; it reads the pod specs (`nodes/pods`, enough since k3s 1.33);
+  `nodes/proxy` (the whole kubelet API) is never granted. One switch,
   `global.observability.enabled`, renders the collector **and** makes the
   `APIs` chart inject `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`,
   `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` and `OTEL_RESOURCE_ATTRIBUTES`
@@ -1004,9 +1005,14 @@ and maintaining a parallel Kind topology is what produced the earlier
   `image_updater_policies` tracks, `newest-build` then moves it forward) and
   prod/client values a published semver. Since MAIR-444 the image-updater also moves `database` /
   `liquibase`, and writes to git: dev through auto-merged `chore(deps)` PRs
-  on `main` (`.github/workflows/image-updater-automerge.yaml`), staging
-  through commits on the `staging` branch into `images.yaml`, which
-  `Promote` merges main into (`scripts/promote-mode.sh`). Prod has no
+  on `main` (`.github/workflows/image-updater-automerge.yaml`: only for PRs
+  opened by the repository variable `IMAGE_UPDATER_LOGIN`, unset = no
+  auto-merge, and changing nothing but `<service>.image.tag` of a dev
+  `values.yaml`), staging through commits on the `staging` branch into
+  `images.yaml`, which `Promote` merges main into (`scripts/promote-mode.sh`,
+  image tags only as well). Both use `scripts/check-image-tag-only.py`, which
+  compares the parsed YAML; tests `tests/scripts/mair_1295_*` and
+  `mair_444_promote_mode_test.sh`. Prod has no
   image-updater (MAIR-186): its tags only move through a commit here. On GHCR
   several `<env>-<sha>` of one image can share the same `Created` date
   (build cache): pick by commit date, not by `Created`.
