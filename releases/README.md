@@ -11,11 +11,12 @@ repos:
     sha: 0123456789abcdef0123456789abcdef01234567   # full sha of main's commit
     dev_tag: dev-0123456                           # its image on dev
     semver: null                                   # "3.4.0" once the repo is released to prod
-  Core_API: ...
+  Auth_API: ...
 ```
 
-- Every repo of `scripts/release-manifest.py` (`REPOS`: Database, the 6 APIs, the 7 BFFs, the 8
-  fronts) appears exactly once.
+- Every repo of `scripts/release-manifest.py` (`REPOS`: Database, Auth_API, Mairie360_API,
+  Compliance_API, Mairie360_BFF, Login_Web_Service, Mairie360_Web_Service: the merged platform,
+  MAIR-1240) appears exactly once.
 - The promotions of the release run on those commits: `gh workflow run promote-staging.yml -f
   sha=<sha>` then `promote-prod.yml -f sha=<sha>`. A commit merged on `main` after the manifest
   (Renovate) is not promoted and does not block the release.

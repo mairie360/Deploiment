@@ -1,0 +1,104 @@
+name: Jira recette sync
+
+# Moves the Jira acceptance tickets (project REC) along with what staging and
+# prod run: when the `staging` or `prod` branch moves, the MAIR keys of the
+# commits behind every image tag that changed are collected and posted to the
+# n8n workflow "Recette Jira : synchro des promotions Deploiment" (webhook
+# recette-jira-sync), which holds the Jira credentials and moves their REC
+# tickets forward (A tester -> Staging -> En prod, never backwards).
+# scripts/jira-recette-sync.py, tests in tests/jira/.
+#
+# Two ways in, because a push made with the run's GITHUB_TOKEN starts no
+# workflow:
+#   - push: argocd-image-updater's commits on `staging` (its own token);
+#   - workflow_call: the `jira` job of Promote, after it advanced the branch.
+#
+# Secret: N8N_WEBHOOK_SECRET (org secret, the X-Auth-Header of the n8n
+# webhooks, as in mairie360/CICD's notify action). Without it the job lists
+# the keys in its summary and sends nothing.
+# It never blocks anything: a failure here only fails this workflow.
+
+on:
+  push:
+    branches: [staging, prod]
+  workflow_call:
+    inputs:
+      env:
+        type: string
+        required: true
+      before:
+        type: string
+        required: true
+      after:
+        type: string
+        required: true
+    secrets:
+      N8N_WEBHOOK_SECRET:
+        required: false
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Environment whose tickets move
+        type: choice
+        options: [staging, prod]
+        required: true
+      before:
+        description: Commit of the branch before the move
+        type: string
+        required: true
+      after:
+        description: Commit of the branch after the move
+        type: string
+        required: true
+      dry_run:
+        description: List the tickets without moving them
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Serial, and every pending run kept (queue: max): with the default single
+# queue, a new push would replace a waiting one and its interval would never
+# reach n8n.
+concurrency:
+  group: jira-recette-sync
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  sync:
+    name: Move the REC tickets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Sync the REC tickets
+        env:
+          # The service repositories are public: the run's token reads their compares.
+          GH_TOKEN: ${{ github.token }}
+          N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+          IN_ENV: ${{ inputs.env }}
+          IN_BEFORE: ${{ inputs.before }}
+          IN_AFTER: ${{ inputs.after }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "push" ]; then
+            ENV=$REF_NAME BEFORE=$PUSH_BEFORE AFTER=$PUSH_AFTER
+          else
+            ENV=$IN_ENV BEFORE=$IN_BEFORE AFTER=$IN_AFTER
+          fi
+          args=(--env "$ENV" --before "$BEFORE" --after "$AFTER" --run-url "$RUN_URL" --summary "$GITHUB_STEP_SUMMARY")
+          [ "$DRY_RUN" != "true" ] || args+=(--dry-run)
+          ./scripts/jira-recette-sync.py "${args[@]}"

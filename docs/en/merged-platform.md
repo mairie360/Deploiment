@@ -35,6 +35,12 @@ An instance can run both platforms at once (dev does): the new services are plai
 
   The broad rules (`allow-from-fronts`, `allow-from-bffs`) leave those services out, so an old front or
   BFF cannot reach them. `global.compliance.callers` lists who may call `compliance-api`.
+  `mairie360-api` has accounts erased by `compliance-api`: with `global.compliance.enabled`, both get
+  `COMPLIANCE_API_TOKEN` (`<release>-app-secrets`, generated once by `scripts/seal-secrets.sh`) and
+  the callers `COMPLIANCE_API_URL`. `mairie360-api` refuses to start without them: before deploying a `mairie360-api` that
+  erases through it, set `global.compliance.enabled`, add an enabled `APIs.instances.compliance-api`
+  entry with its image (the switch alone deploys no compliance service), keep `mairie360-api` in
+  `global.compliance.callers` (an override that leaves it out gives it neither variable) and re-seal.
 
 ## Secrets added after an instance was sealed
 
@@ -70,9 +76,11 @@ section, its values:
 - list the former front hosts in `ingress.redirects` (see below);
 - keep `ingress.websocket.paths` and `global.observability.apis` to the new services only.
 
-Dev is cut over first, then staging, then prod (with validation). The unit tests that cover the
-chart's behaviour for the old services read `charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml`
-(dev before its cut-over) until the last environment is cut over.
+Dev is cut over first, then staging, then prod (with validation). Every environment is cut over:
+dev (MAIR-1240), staging (MAIR-1391) and prod (MAIR-1423, in `clusters/_base/prod.yaml`, so every
+prod instance follows). The unit tests that cover the chart's behaviour for the old services still
+read `charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml` (dev before its cut-over);
+they and the fixture go away once the old services leave the chart.
 
 ## Retired front hosts
 
