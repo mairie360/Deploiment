@@ -5,12 +5,28 @@ Strings go through `tpl`, so {{ .Release.Namespace }} etc. are usable.
 A string item is emitted verbatim: `toYaml` on a string would quote it into
 a scalar document, which Helm rejects ("cannot unmarshal string into
 SimpleHead").
+
+Only SealedSecrets are accepted: values files are edited by more hands (and
+tokens) than the chart, and an arbitrary object here (a RoleBinding, a
+Deployment) would be applied by Argo CD with the instance's rights. Every
+YAML document of every item is parsed and the render fails on any other kind.
 */ -}}
-{{- range .Values.extraObjects }}
----
-{{- if kindIs "string" . }}
-{{ tpl . $ }}
-{{- else }}
-{{ tpl (toYaml .) $ }}
+{{- range $index, $item := .Values.extraObjects }}
+{{- $rendered := ternary (tpl (toString $item) $) (tpl (toYaml $item) $) (kindIs "string" $item) }}
+{{- range $doc := regexSplit "(?m)^---[ \t]*$" $rendered -1 }}
+{{- if trim $doc }}
+{{- $object := fromYaml $doc }}
+{{- if hasKey $object "Error" }}
+{{- fail (printf "extraObjects[%d] is not valid YAML: %s" $index (get $object "Error")) }}
 {{- end }}
+{{- if ne (get $object "kind" | toString) "SealedSecret" }}
+{{- fail (printf "extraObjects[%d] is a %s: only SealedSecret objects are allowed" $index (get $object "kind" | default "object without kind" | toString)) }}
+{{- end }}
+{{- if ne (dig "apiVersion" "" $object | toString) "bitnami.com/v1alpha1" }}
+{{- fail (printf "extraObjects[%d] must use apiVersion bitnami.com/v1alpha1" $index) }}
+{{- end }}
+{{- end }}
+{{- end }}
+---
+{{ $rendered }}
 {{- end }}
