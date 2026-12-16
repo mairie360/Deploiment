@@ -121,6 +121,7 @@ comment (`@<sha> # v7`; Renovate's pinDigest keeps both), `cicd.yaml` runs with
 `permissions: contents: read`, and every tool fetched with curl (kubeconform, helm-unittest,
 kind, cilium CLI, chainsaw) is checked against a `*_SHA256` written next to its version before
 use: a version bump changes both in one commit (`tests/scripts/mair_686_ci_pins_test.sh`).
+`scripts/verify.sh` step 16 (MAIR-1193, control D-12) runs `scripts/check-signed-images.sh`: every running `ghcr.io/mairie360/*` digest must carry a valid cosign signature (`SIGNER_IDENTITY_REGEXP` matching CICD's `docker-release`), else the acceptance fails; skipped without cosign. Tests `tests/scripts/mair_1193_signed_images_test.sh`.
 `trivy config` is not wired yet. The Kind + Cilium
 end-to-end suite runs separately (`.github/workflows/k8s-e2e.yaml`).
 `.github/workflows/promote.yaml` is the manual main → staging → prod promotion
@@ -813,6 +814,86 @@ Unlike every other value in that Secret, **neither key is ever touched by
 account while it still carries the template credentials, so once the town
 hall administrator has changed their password, the sealed value would just
 go stale — see the comment above `--rotate` in `scripts/seal-secrets.sh`.
+
+### External attack campaign test accounts
+
+`liquibase.testAccounts.enabled` (dev and staging values) makes the Liquibase Job pass
+`-Dtest_accounts_password` from the optional key `TEST_ACCOUNTS_PASSWORD` of
+`<release>-database-secret` (argon2id hash) to Database's `seed_test_accounts` (seven
+`attack.*@example.invalid` accounts, one per role plus two `User`). An unsealed key only skips
+the seed; a plaintext one stops the Job. Never in prod: `clusters/_base/prod.yaml` sets
+`testAccounts.forbidden` (enabling it fails the render), `scripts/seal-secrets.sh` refuses the
+variable for an environment named `prod` and drops a value found there, `scripts/verify.sh`
+fails when one is sealed on prod. The password is never generated (`TEST_ACCOUNTS_PASSWORD=…
+seal-secrets.sh`, kept afterwards, also by `--rotate`). Rules of engagement:
+`docs/en/external-attack-campaigns.md`. Tests `tests/mair_1185_test_accounts_test.yaml`,
+`tests/scripts/mair_1185_test_accounts_seal_test.sh`.
+
+**Monthly external reconnaissance (MAIR-1186).** `security/external/` holds the external attack
+scenarios (one folder per family). `recon/recon.py` checks, against `recon/expected.json`, the open
+ports of the five mairie360 machines (nmap, 1 probe per second per host), the subdomains of the
+certificate transparency logs, version banners, reachable admin interfaces and gitleaks on every
+public repository, plus the DNS records of both zones (orphan addresses, dangling targets, read
+with the `RECON_DNS_SCW_SECRET_KEY` secret) and SPF/DKIM/DMARC of the mail domains (MAIR-1187);
+any deviation exits 1. `.github/workflows/external-recon.yaml` runs it on the
+first Monday of the month and on demand (artifact `external-recon`, compared with the previous run).
+A wanted change (new front, port) updates `expected.json` in the same PR. Tests `tests/security/` (CI).
+
+**Monthly authentication scenarios (MAIR-1188).** `security/external/auth/auth.py` replays, against
+staging through the ingress, brute force, account enumeration, second-factor bypass, password-reset
+hijacking (without reading the e-mail) and token forging (`alg` none/HS256/tampered, refresh replay);
+any finding exits 1. `.github/workflows/external-auth.yaml` runs it on the first Monday of the month
+and on demand, staging only, capped at five requests per second, on the `attack.*` test accounts (it
+locks them on purpose). It needs the `AUTH_TEST_PASSWORD` secret (plaintext of `TEST_ACCOUNTS_PASSWORD`)
+for the scoped-lockout and refresh-replay checks. Tests `tests/security/` (CI).
+
+**Monthly access-control scenarios (MAIR-1189).** `security/external/access/access.py` replays,
+against staging through the front origins, privilege elevation (a Guest reaching the admin front)
+and IDOR (one test account reaching another's resource, created and deleted at runtime); any finding
+exits 1. `.github/workflows/external-access.yaml` runs it on the first Monday of the month and on
+demand, staging only, five requests per second. The per-API access matrices drive the expected
+allow/deny; their completeness stays enforced per-API by `access_matrix.rs`. Needs `AUTH_TEST_PASSWORD`.
+Tests `tests/security/` (CI).
+
+**Active DAST (MAIR-1190).** `security/external/dast/dast.py` drives the active scan against the
+staging front origins (ZAP active scan with the `CICD/tests/zap` coverage hook, sqlmap, testssl.sh,
+plus its own header/cookie/redirect/path-traversal/SSRF checks) and folds every tool's report into one
+gate: a High alert fails, a Medium is a finding. `.github/workflows/external-dast.yaml` is
+`workflow_dispatch` only (it writes on staging: announced campaign window, 10 req/s). Needs
+`AUTH_TEST_PASSWORD`; the tool image digests are pinned before the first run. Tests `tests/security/` (CI).
+
+**Business logic and no-session abuse (MAIR-1191).** `security/external/business/business.py` replays,
+against the staging front origins, per-module logic sequences (skipped step, replay, action on a
+deleted/archived item, inconsistent dates — each must be refused server-side) and no-session abuses (a
+bounded forgot-password loop that must hit a 429 cap, the unusual-activity alert hammered); data-driven
+from `expected.json`. `.github/workflows/external-business.yaml` is `workflow_dispatch` only (the e-mail
+block triggers real Resend sends: announced window, 5 req/s). `scenarios/public.json.template` is the
+empty template for the future public part. Needs `AUTH_TEST_PASSWORD`. Tests `tests/security/` (CI).
+
+**Application denial of service (MAIR-1192).** `security/external/dos/` measures the breaking point and
+self-recovery of staging under hostile load. It runs from the disposable source machine (`run.sh`),
+**never from a GitHub runner**; the Argo CD machine captures the kubectl snapshots (`snapshot.sh`). k6
+(burst + a parallel legitimate agent), slowhttptest and resource-exhaustion generators feed `dos.py`,
+which aggregates the k6 summaries, pod snapshots and recovery probe and gates (429/413 not 5xx, no
+restart, memory under limit, agent p95 under threshold, recovery within the window). No GitHub workflow;
+only `dos.py`'s tests run in CI. Tests `tests/security/` (CI).
+
+**Incident response (MAIR-1194).** `docs/{en,fr}/incident-response.md` is the runbook for a real
+attack in progress (who decides — Quentin, backup Hugo —, how to recognise one, what to cut by type,
+warning the mairie + the 72 h GDPR clock, traces to keep, the feedback loop). Each cut is a tested
+command under `scripts/incident/`: `block-ip.sh` (CiliumClusterwideNetworkPolicy ingressDeny of a
+CIDR), `maintenance.sh on|off` (scale the fronts down, then re-sync Argo CD), `close-route.sh` (deny
+NetworkPolicy on one front) — out-of-band, held until the next Argo sync. Revoke every session =
+`seal-secrets.sh --rotate-signing-key`; rotate a secret = `--rotate` / `--rotate-roles`. Tests
+`tests/scripts/mair_1194_incident_cuts_test.sh`.
+
+**Full campaign (MAIR-1195).** `security/external/campaign.py` is the single entry point: it chains
+the families (reconnaissance → authentication → access control → active scan → business logic → supply
+chain → denial of service last, `campaign.json`), runs the driver ones and folds the manual ones'
+reports into one `campaign-report.md` with a section per family and the state of controls E-01 → E-13.
+A full campaign runs every quarter and before any major release (`compliance/<org>/deadlines.yaml`,
+`security-campaign`, n8n); the first campaign is run by hand on staging and its report attached to the
+ticket. Tests `tests/security/` (CI).
 
 ### Network observability (Cilium / Hubble)
 

@@ -136,6 +136,17 @@ done
 key_set "${RELEASE}-database-secret" ADMIN_EMAIL \
   "the Liquibase Job refuses to migrate (MAIR-414, ADMIN_EMAIL=… scripts/seal-secrets.sh)"
 
+# The external attack campaign test accounts never exist in prod: their hash
+# is never sealed there (seal-secrets.sh refuses it, the chart refuses
+# liquibase.testAccounts on prod). Elsewhere the key is optional.
+if [ "$ENV" = prod ]; then
+  if [ "$(sealed_len "${RELEASE}-database-secret" TEST_ACCOUNTS_PASSWORD)" -gt 0 ]; then
+    ko "TEST_ACCOUNTS_PASSWORD is sealed in ${RELEASE}-database-secret on prod: re-run scripts/seal-secrets.sh, which drops it"
+  else
+    ok "no test accounts password sealed on prod"
+  fi
+fi
+
 # Checks on the plaintext values themselves need a Secret read, which the
 # Promote workflow's runner does not have (MAIR-346, see the header). There
 # they are skipped: what they guard against still fails this script, through
@@ -379,6 +390,20 @@ if [ -n "$DOMAIN" ]; then
       ok "port ${p} closed"
     fi
   done
+fi
+
+step 16 "MAIR-1193: every running mairie360 image is a cosign-signed digest (D-12)"
+if ! command -v cosign >/dev/null 2>&1; then
+  ok "cosign not installed: image signature check skipped"
+else
+  IMG=$($K get pods -o jsonpath='{range .items[*].status.containerStatuses[*]}{.imageID}{"\n"}{end}' 2>/dev/null)
+  if [ -z "$IMG" ]; then
+    ok "no running container image read: skipped"
+  elif printf '%s\n' "$IMG" | "$(dirname "$0")/check-signed-images.sh"; then
+    ok "every mairie360 image digest is signed"
+  else
+    ko "an unsigned or unverifiable mairie360 image is running (see above)"
+  fi
 fi
 
 echo
