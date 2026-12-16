@@ -52,13 +52,29 @@ persistence:
   storageClass: ""
   accessMode: ReadWriteOnce
 
+# Each backend costs ~5-10 MB on top of shared_buffers: max_connections must
+# stay what the memory limit below can hold, not a ceiling nobody reaches.
+# Size it per environment to sum(API replicas x APIs.dbPool.maxConnections)
+# plus ~10 for Liquibase, the backups, the restore test, the exporter and the
+# superuser reserved slots (3, counted inside max_connections).
 postgresql:
-  maxConnections: 200
+  maxConnections: 50
   sharedBuffers: "128MB"
+  # Per sort / hash node of a query, set explicitly so that the worst case
+  # (max_connections x a few nodes) is known; Postgres' own default.
+  workMem: "4MB"
 
 resources:
   requests: { memory: "128Mi", cpu: "100m" }
   limits:   { memory: "512Mi", cpu: "1000m" }
+
+# Sidecar reloading Postgres when cert-manager renews its certificate
+# (global.database.tls).
+tlsReload:
+  intervalSeconds: 300
+  resources:
+    requests: { memory: "8Mi", cpu: "5m" }
+    limits:   { memory: "32Mi", cpu: "50m" }
 
 # L'image postgres exige que le répertoire de données appartienne à l'UID
 # 999. Sur la plupart des StorageClass (local-path inclus), fsGroup ne

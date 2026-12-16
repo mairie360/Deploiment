@@ -45,13 +45,25 @@ PGPASSWORD/PGDATABASE itself, no flags needed. */}}
   value: {{ printf "%s-database" .Release.Name | quote }}
 - name: PGPORT
   value: {{ .Values.db.port | quote }}
+{{- if include "mairie360.maintenanceRoles" . }}
+{{- /* retention_job: may only set retention_policies.retention_period and
+call fn_apply_retention_policies() (Devops/Database). */}}
+- name: PGUSER
+  value: retention_job
+- name: PGPASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ include "retention.dbSecretName" . }}, key: RETENTION_JOB_PASSWORD }
+{{- else }}
 - name: PGUSER
   valueFrom:
     secretKeyRef: { name: {{ include "retention.dbSecretName" . }}, key: POSTGRES_USER }
 - name: PGPASSWORD
   valueFrom:
     secretKeyRef: { name: {{ include "retention.dbSecretName" . }}, key: POSTGRES_PASSWORD }
+{{- end }}
 - name: PGDATABASE
   valueFrom:
     secretKeyRef: { name: {{ include "retention.dbSecretName" . }}, key: POSTGRES_DB }
+{{- with (include "mairie360.dbTlsEnv" . | trim) }}
+{{ . }}{{- end }}
 {{- end -}}

@@ -1,0 +1,106 @@
+{{- if include "mairie360.dbTls" . }}
+{{- $full := include "database.fullname" . }}
+{{- $ns := .Release.Namespace }}
+{{- $tls := .Values.global.database.tls }}
+# TLS between the clients and Postgres. A CA of its own per instance, held in
+# the namespace (an Issuer, not a ClusterIssuer: the instances AppProject
+# admits no other cluster-scoped kind), signs the server certificate. Clients
+# only mount its ca.crt and check the server name (verify-full).
+# ECDSA P-256: an Ed25519 certificate has no digest for SCRAM channel binding,
+# libpq then fails every connection ("could not find digest for NID UNDEF").
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $full }}-selfsigned
+  labels:
+    {{- include "database.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $full }}-ca
+  labels:
+    {{- include "database.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  isCA: true
+  commonName: {{ $full }}-ca
+  secretName: {{ $full }}-ca
+  duration: {{ $tls.caDuration | default "87600h" }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: {{ $full }}-selfsigned
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $full }}-ca
+  labels:
+    {{- include "database.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  ca:
+    secretName: {{ $full }}-ca
+---
+# Every name a client may dial: verify-full fails on any other.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "mairie360.dbTlsSecret" . }}
+  labels:
+    {{- include "database.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: {{ include "mairie360.dbTlsSecret" . }}
+  commonName: {{ $full }}
+  dnsNames:
+    {{- range $svc := list $full (printf "%s-hl" $full) }}
+    - {{ $svc }}
+    - {{ $svc }}.{{ $ns }}
+    - {{ $svc }}.{{ $ns }}.svc
+    - {{ $svc }}.{{ $ns }}.svc.cluster.local
+    {{- end }}
+    - "*.{{ $full }}-hl.{{ $ns }}.svc.cluster.local"
+  duration: {{ $tls.duration | default "8760h" }}
+  renewBefore: {{ $tls.renewBefore | default "720h" }}
+  usages: ["server auth", "digital signature", "key encipherment"]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: {{ $full }}-ca
+    kind: Issuer
+---
+# Replaces the pg_hba.conf of the data directory (written by initdb, which
+# accepted plaintext from any address): the loopback stays as initdb left it
+# (probes, the reload sidecar), every other client must use TLS.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-hba
+  labels:
+    {{- include "database.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+data:
+  pg_hba.conf: |
+    # TYPE     DATABASE  USER  ADDRESS       METHOD
+    local      all       all                 trust
+    host       all       all   127.0.0.1/32  trust
+    host       all       all   ::1/128       trust
+    hostssl    all       all   0.0.0.0/0     scram-sha-256
+    hostssl    all       all   ::/0          scram-sha-256
+    hostnossl  all       all   0.0.0.0/0     reject
+    hostnossl  all       all   ::/0          reject
+{{- end }}

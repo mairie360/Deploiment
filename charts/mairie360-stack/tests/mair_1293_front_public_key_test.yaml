@@ -1,0 +1,27 @@
+suite: "MAIR-1293: the fronts get the public key that verifies session JWTs"
+# The single front's guard verifies the access cookie's EdDSA signature and reads the shell's role from verified claims
+# only. It needs JWT_PUBLIC_KEY (503 without it); no front ever gets the signing key.
+templates: [charts/Fronts/templates/deployment.yaml]
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+tests:
+  - it: every front gets JWT_PUBLIC_KEY from global.jwt.publicKey
+    set:
+      global.jwt.publicKey: "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAtestkeytestkeytestkeytestkeytestkeytestkey0=\n-----END PUBLIC KEY-----"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JWT_PUBLIC_KEY
+            value: "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAtestkeytestkeytestkeytestkeytestkeytestkey0=\n-----END PUBLIC KEY-----"
+  - it: no front reads the signing key
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: JWT_PRIVATE_KEY }
+          any: true
+  - it: dev hands its own public key to the single front
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "JWT_PUBLIC_KEY")].value
+          pattern: '^-----BEGIN PUBLIC KEY-----'

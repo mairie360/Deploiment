@@ -55,7 +55,8 @@ for c in bootstrap/addons/*/; do ./scripts/addon-deps.sh "$c" && helm template "
 helm dependency build ./charts/mairie360-stack
 
 # Every rendered image exists on its registry and follows its env's tag family
-# (dev-<sha> / staging-<sha> / semver). Needs skopeo; --offline = policy only.
+# (X.Y.Z-dev.N / X.Y.Z-rc.N / semver, or the former dev-<sha> / staging-<sha>,
+# MAIR-1272). Needs skopeo; --offline = policy only.
 ./scripts/check-image-tags.sh
 
 # Every Secret / key the pods reference is sealed in the instance's
@@ -151,7 +152,8 @@ headers, link text, emoji); `.github/workflows/release-note.yml` publishes it as
 When `staging` or `prod` moves, `.github/workflows/jira-recette-sync.yaml` compares the image tags
 of the mairie360 instance of that environment before and after (base, `values.yaml`, `images.yaml`,
 merged like the instances AppSet), lists the commits of each moved image's repository between the
-two tags (GitHub compare: `dev-/staging-<sha>` → that commit, `X.Y.Z` → `vX.Y.Z`; `IMAGE_REPOS`
+two tags (GitHub compare: `dev-/staging-<sha>` → that commit, `X.Y.Z-dev.N` / `X.Y.Z-rc.N` → the
+commit of the image's `org.opencontainers.image.revision` label on GHCR (MAIR-1272), `X.Y.Z` → `vX.Y.Z`; `IMAGE_REPOS`
 maps image → repo, add a new service there) and posts their MAIR keys to the n8n workflow
 « Recette Jira : synchro des promotions Deploiment » (webhook `recette-jira-sync`, header
 `X-Auth-Header`). n8n holds the Jira credentials and moves the linked REC tickets forward:
@@ -176,8 +178,9 @@ when the register is incomplete, or when `global.legal` (the legal pages of the 
 subprocessors or recovery objectives (`serviceLevels`), or when `backup.schedule` leaves more than the
 RPO between two backups; for the prod instances it also fails on an
 infrastructure gap (egress not denied by default, backups off or without bucket) unless
-`compliance/<org>/accepted-gaps.yaml` accepts it with its reason (today: egress, DNS-only
-subprocessors; `tests/gdpr_prod_test.yaml` pins backups, retention and default-deny ingress);
+`compliance/<org>/accepted-gaps.yaml` accepts it with its reason (none today: egress was closed by
+MAIR-1300), and on an accepted gap no prod instance has any more; every egress DNS name (`toFQDNs`)
+must belong to a declared subprocessor (`tests/gdpr_prod_test.yaml` pins backups, retention and default-deny ingress);
 decisions without `validated: {date, by}` are warnings
 (`--strict` makes them fail). A period changes in the decision file and in the values together.
 
@@ -287,6 +290,10 @@ here) → `cert-manager-appset` → `cluster-issuer-appset` (`letsencrypt-prod` 
 which overrides the solver class per Ingress. With Traefik, HTTP → HTTPS is
 the web entrypoint's redirect pinned at **priority 1**, so the solver router
 (`pathType: Exact`) always answers on port 80: keep it the lowest.
+Every HTTPS answer carries HSTS (`max-age=63072000; includeSubDomains`, no
+`preload`): the `traefik/hsts` Middleware of `bootstrap/addons/traefik`, set
+on the `websecure` entrypoint so no Ingress has to reference it
+(`tests/scripts/mair_1299_hsts_test.sh`, e2e `ingress`).
 
 **cert-manager copies that annotation onto the Certificate only when it
 creates it** (as `acme.cert-manager.io/http01-override-ingress-ingressclassname`)
@@ -356,8 +363,9 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   per-IP rate limits see the browser. Change both together if the pod CIDR
   changes; never list a public range. An instance `env` entry
   `TRUST_PROXY` replaces the injected one. The fronts of
-  `Fronts.trustIngressIpHeadersInstances` (`login-front`, the only one that
-  reads it) get `TRUST_INGRESS_IP_HEADERS=true` under the same condition
+  `Fronts.trustIngressIpHeadersInstances` (`login-front` and `mairie360-front`, the
+  ones that read it; the single front also needs it for the per-client socket cap of
+  its WebSocket relay) get `TRUST_INGRESS_IP_HEADERS=true` under the same condition
   plus `global.networkPolicy.enabled` (the ingress must be the only way in),
   or they would not relay the client IP to BFF_user at all (MAIR-414,
   `tests/trust_ingress_headers_test.yaml`).
@@ -496,7 +504,11 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   fronts router keeps `/ws`. On nginx it gets `proxy-read/send-timeout`
   (`ingress.websocket.timeoutSeconds`, 3600) and no proxy buffering.
   `ingress.annotations` are not copied onto it, only
-  `ingress.websocket.annotations`. Nothing else is needed: the WebSocket uses
+  `ingress.websocket.annotations`. `ingress.websocket.rateLimit` (30 handshakes a
+  minute per client address, burst 20; `perMinute: 0` turns it off) limits the
+  handshakes, each of which costs the front an upstream connection: a Traefik
+  `rateLimit` Middleware (`templates/websocket-rate-limit.yaml`, the only Middleware
+  of this route) or nginx `limit-rpm` (`tests/mair_1306_ws_ingress_limits_test.yaml`). Nothing else is needed: the WebSocket uses
   the HTTP ports of ingress → front → BFF → API, so no NetworkPolicy changes,
   and no session affinity (Message_API fans signals out through Redis to
   every replica, the front and the BFF relay one connection each). The e2e
@@ -553,7 +565,23 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   (`-D<role>_password`, role name underscored) so the `Devops/Database`
   changelog can `CREATE ROLE ... PASSWORD :role_password` and grant it
   table-level access to its module's schema, without the password ever
-  appearing in the chart. **Credentials aren't the only boundary**: the
+  appearing in the chart. **Maintenance roles (`global.database.maintenanceRoles`, off
+  until an instance's Liquibase image creates them and `seal-secrets.sh` sealed their
+  keys):** the Postgres exporter logs in as `metrics_exporter` (`pg_monitor` only) and the
+  retention CronJob as `retention_job` (its policy column and `fn_apply_retention_policies()`
+  only) instead of the superuser, with `METRICS_EXPORTER_PASSWORD` /
+  `RETENTION_JOB_PASSWORD`, passed to the migration like the API roles. **TLS
+  (`global.database.tls.enabled`, off until every API image of the instance speaks TLS):**
+  the database chart issues `<release>-database-tls` from a CA of the namespace
+  (cert-manager `Issuer`s, ECDSA P-256: an Ed25519 key breaks libpq's SCRAM channel
+  binding), Postgres runs `ssl=on` with a `pg_hba.conf` from a ConfigMap (TLS from the pods,
+  plaintext only on the loopback) and a `tls-reload` sidecar reloads it when cert-manager
+  renews the certificate; every client (APIs and `wait-for-db`, Liquibase JDBC URL, the
+  exporter URL, backup, restore, retention) gets `PGSSLMODE=verify-full` and only the
+  `ca.crt` of that Secret. Refused with CloudNativePG (its own certificates).
+  `tests/mair_1301_postgres_roles_tls_test.yaml`, e2e `data-access` (encrypted session,
+  plaintext refused, wrong server name refused).
+  **Credentials aren't the only boundary**: the
   `database` NetworkPolicy only admits `app.kubernetes.io/component: api`,
   `component: migration` and `component: backup` pods on 5432 — BFFs and
   fronts have no network path to Postgres at all, they only ever reach it
@@ -611,7 +639,8 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   `retention_policies` row (`Devops/Database`). Both functions are
   `SECURITY DEFINER` with `REVOKE ALL ... FROM PUBLIC`, so this Job
   authenticates as the same Postgres superuser as Liquibase and `backup`
-  (`<release>-database-secret`) — no separate secret, unlike `backup` it
+  (`<release>-database-secret`), or as `retention_job` with
+  `global.database.maintenanceRoles` — no separate secret, unlike `backup` it
   needs no external provisioning and is on everywhere by default. Scheduled
   after the backup CronJob's default run so a dump always has yesterday's
   rows before retention can prune them.
@@ -720,11 +749,26 @@ ingress-controller ─► fronts ─► bffs ─► apis ─► postgres
 ```
 
 Toggle with `global.networkPolicy.enabled` (false on Kind — its default CNI
-ignores NetworkPolicies; true on k3s). `global.networkPolicy.egressDefaultDeny`
-also locks outbound traffic, but stays off until the external destinations of
-`core-api` (Resend, `smtp.resend.com:587`), `elearning-api` (Scaleway
-Object Storage), the backup CronJob (S3 bucket) and the otel collector (node kubelet
-:10250, Cockpit) are declared in `egressAllowCIDRs`.
+ignores NetworkPolicies; true on k3s). **`global.networkPolicy.egressDefaultDeny`
+also locks outbound traffic, on by default and on every instance (MAIR-1300)**:
+a pod reaches its namespace and the cluster DNS only; the components of
+`egressDeniedComponents` (`database`, `cache`) get no egress at all, not even
+DNS. External services publish no address range, so they are opened **by
+name**: each entry of `global.networkPolicy.egressFQDNs` (`resend`,
+`object-storage`, `backup`, `key-manager`: name, pod `selector`, `fqdns`,
+`ports`) becomes a CiliumNetworkPolicy `toFQDNs` (`templates/egress-fqdn-policy.yaml`;
+the pods' DNS goes through Cilium's proxy, `mairie360.egressDnsRule`). The
+collector's own destinations are derived in the observability subchart: Cockpit
+and the usage export by the hostnames of their endpoints, the kubelet
+(`toEntities: host, remote-node`, 10250), cert-manager / the ingress
+controller by the namespace of their scrape target; kube-state-metrics gets
+the API server; a CloudNativePG instance gets the API server and its backup
+bucket. Helm replaces lists: an instance changing one `egressFQDNs` entry
+repeats them all. Every name must belong to a subprocessor of
+`compliance/<org>/subprocessors.yaml` (`scripts/check-compliance.py`), and
+`egressAllowCIDRs` stays for destinations with a fixed range.
+`tests/mair_1300_egress_default_deny_test.yaml`. The e2e values keep egress open
+(their S3 gateway runs in another namespace).
 
 ### Outbound e-mail (Resend, MAIR-94)
 
@@ -956,6 +1000,10 @@ and maintaining a parallel Kind topology is what produced the earlier
   trimmed mairie name, and nothing while it is empty (the fronts then hide the block instead of the
   library's sample « Saint-André »). Fill `global.legal.mairie.name` per instance to show it.
   `tests/mair_1109_commune_name_test.yaml`.
+- **The fronts get `JWT_PUBLIC_KEY` (MAIR-1293).** `fronts.commonEnv` gives every front `global.jwt.publicKey`:
+  the single front verifies the access cookie's EdDSA signature before trusting it (503 without a usable key) and
+  reads the shell's role from the verified claims only. No front ever gets `JWT_PRIVATE_KEY`.
+  `tests/mair_1293_front_public_key_test.yaml`.
 - **`APP_VERSION` of the fronts is the image tag (MAIR-844).** `fronts.appVersion` gives every front its
   instance's `image.tag` (footer version of the V2 shell, read at request time); a `commonEnv` or instance
   `env` entry of the same name wins and the generated one is not rendered. The shell's commune name is the
@@ -1072,13 +1120,17 @@ and maintaining a parallel Kind topology is what produced the earlier
 - `helm lint` on subcharts standalone fails (they need umbrella `global.*`);
   CI lints the umbrella only and validates subcharts through the per-env render.
 - **Instance image tags must exist without the image-updater (MAIR-172).**
-  The CICD `docker-release` action pushes `dev-<sha>` + `dev`, then
-  `staging-<sha>` + `staging`, then `<version>` + `latest`; `dev-latest` /
+  The CICD `docker-release` action pushes `X.Y.Z-dev.N` + `dev`, then
+  `X.Y.Z-rc.N` + `staging` (same digest, same N), then `<version>` + `latest`
+  (mairie360/CICD MAIR-1270; the previous major pushed `dev-<sha>` /
+  `staging-<sha>`, still accepted while the service repos move); `dev-latest` /
   `staging-latest` are no longer pushed and point at stale images (on
   2026-09-22 `core-api:dev-latest` crashed on glibc, three fronts had no
   `staging-latest` at all). The mobile `dev` / `staging` tags are not an
   option either: the BFFs, `database` and `liquibase-migrations` do not push
-  them yet. So dev/staging values pin an explicit `<env>-<sha>` (the family
+  them yet. So dev/staging values pin an explicit `X.Y.Z-dev.N` / `X.Y.Z-rc.N`
+  (or a former `<env>-<sha>`; MAIR-1272: `scripts/check-image-tags.sh`,
+  `tests/scripts/mair_1272_prerelease_tags_test.sh`) (the family
   `image_updater_policies` tracks, `newest-build` then moves it forward) and
   prod/client values a published semver. Since MAIR-444 the image-updater also moves `database` /
   `liquibase`, and writes to git: dev through auto-merged `chore(deps)` PRs
@@ -1092,7 +1144,9 @@ and maintaining a parallel Kind topology is what produced the earlier
   `mair_444_promote_mode_test.sh`. Prod has no
   image-updater (MAIR-186): its tags only move through a commit here. On GHCR
   several `<env>-<sha>` of one image can share the same `Created` date
-  (build cache): pick by commit date, not by `Created`.
+  (build cache): pick by commit date, not by `Created` (the `N` of
+  `X.Y.Z-dev.N` orders the commits of `main`). The commit of a prerelease tag
+  is the image's `org.opencontainers.image.revision` label.
 - **Front image name mismatch**: the values key is `project-front` but the image
   is `ghcr.io/mairie360/projects-front` (plural). The image-updater alias follows
   the key, the `image-list` entry follows the image.
@@ -1123,8 +1177,9 @@ and maintaining a parallel Kind topology is what produced the earlier
   hand-maintained**, not read from the chart. `REDIS_ROLES` must be kept in
   sync with `global.apis.instances` + `global.bffs.instances` (BFFs again
   since MAIR-531); `DB_ROLES`
-  must be kept in sync with the shorter `global.database.roles` (both in
-  `charts/mairie360-stack/values.yaml`) — add a role there and forget the
+  must be kept in sync with the shorter `global.database.roles` plus the two
+  maintenance roles `metrics-exporter` and `retention-job` (both in
+  `charts/mairie360-stack/values.yaml`, `tests/scripts/mair_1301_seal_maintenance_roles_test.sh`) — add a role there and forget the
   script, and that API/BFF's pod comes up with no `<ROLE>-password` (Redis)
   or `<ROLE>_PASSWORD` (Postgres) key to read, `CreateContainerConfigError`.
 - **Rotating `POSTGRES_PASSWORD` doesn't rotate the live superuser**: Postgres

@@ -8,8 +8,9 @@ templates:
 tests:
   - it: accepts the dev instance values
     asserts:
+      # default-deny and its egress allowance (egress denied by default)
       - hasDocuments:
-          count: 1
+          count: 2
 
   - it: refuses a misspelled top-level key
     set:
