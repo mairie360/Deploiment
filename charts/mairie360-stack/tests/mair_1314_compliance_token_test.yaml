@@ -1,0 +1,91 @@
+suite: "MAIR-1314: the erasure goes through the compliance service"
+# mairie360-api checks an erasure, then asks compliance-api to run it: both hold
+# the service token of compliance-api (COMPLIANCE_API_TOKEN of the app Secret),
+# and the callers of global.compliance.callers get its address. The business
+# API refuses to start without them, so they come with global.compliance.enabled.
+values:
+  - fixtures/legacy-platform-values.yaml
+set:
+  APIs.instances.compliance-api: { enabled: true, image: { repository: ghcr.io/mairie360/compliance-api, tag: dev-abc1234 } }
+tests:
+  - it: compliance-api requires the token
+    set:
+      global.compliance.enabled: true
+      global.compliance.callers: ["mairie360-api"]
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-compliance-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: COMPLIANCE_API_TOKEN
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-app-secrets, key: COMPLIANCE_API_TOKEN, optional: true }
+      # It does not call itself.
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: COMPLIANCE_API_URL, value: "http://RELEASE-NAME-compliance-api:3004" }
+
+  - it: a caller gets the token and the address of compliance-api
+    set:
+      global.compliance.enabled: true
+      global.compliance.callers: ["mairie360-api"]
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: COMPLIANCE_API_TOKEN
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-app-secrets, key: COMPLIANCE_API_TOKEN, optional: true }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: COMPLIANCE_API_URL, value: "http://RELEASE-NAME-compliance-api:3004" }
+
+  - it: the address follows global.compliance.port
+    set:
+      global.compliance.enabled: true
+      global.compliance.port: 3104
+      global.compliance.callers: ["mairie360-api"]
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: COMPLIANCE_API_URL, value: "http://RELEASE-NAME-compliance-api:3104" }
+
+  - it: an API outside the callers never gets the token
+    set:
+      global.compliance.enabled: true
+      global.compliance.callers: ["mairie360-api"]
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-auth-api }
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^COMPLIANCE_API_(TOKEN|URL)$
+
+  - it: without the compliance service, no API gets the token
+    set:
+      APIs.instances.compliance-api: { enabled: false }
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^COMPLIANCE_API_(TOKEN|URL)$
+
+  - it: the local Secret carries secrets.complianceApiToken
+    set:
+      APIs.instances.compliance-api: { enabled: false }
+      secrets.create: true
+      secrets.s3AccessKey: "local"
+      secrets.s3SecretKey: "local"
+      secrets.jwtPrivateKey: placeholder-not-a-key
+      secrets.complianceApiToken: "local-compliance-api-token-not-a-secret"
+    templates: [templates/app-secrets.yaml]
+    asserts:
+      - equal:
+          path: stringData.COMPLIANCE_API_TOKEN
+          value: local-compliance-api-token-not-a-secret

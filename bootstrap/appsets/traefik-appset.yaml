@@ -6,8 +6,9 @@
 # 80/443, and k3s ServiceLB cannot bind the same host port twice. The
 # machine's controller is chosen by the Argo CD cluster label
 # `mairie360.fr/ingress` (ansible var `ingress_controller`, role
-# k8s_instance_link): this AppSet takes `traefik`, ingress-nginx-appset.yaml
-# takes everything else. The instance values must say the same
+# k8s_instance_link): this AppSet takes `traefik`; since MAIR-1465 (every
+# machine on Traefik, ingress-nginx-appset.yaml removed) any other label gets
+# no controller. The instance values must say the same
 # (`global.ingressController`).
 #
 # Version and values live in the wrapper chart bootstrap/addons/traefik, read

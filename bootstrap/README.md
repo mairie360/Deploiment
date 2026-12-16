@@ -11,8 +11,8 @@ Ansible (role k8s_argocd) on the group's Argo CD machine
   │           ├── sealed-secrets-appset   ┐ clusters generator, selector
   │           ├── cert-manager-appset     │ mairie360.fr/role=instance
   │           ├── cluster-issuer-appset   │ → instances only; the last two
-  │           ├── ingress-nginx-appset    │   split on mairie360.fr/ingress.
-  │           ├── traefik-appset          ┘   Each reads addons/<x> (or
+  │           ├── traefik-appset          ┘   split on mairie360.fr/ingress.
+  │           │                               Each reads addons/<x> (or
   │           │                               cluster-addons/) at the
   │           │                               cluster's mairie360.fr/revision
   │           └── image-updater-app         → in-cluster (Argo CD machine)
@@ -60,17 +60,15 @@ staging and prod, then reference it from an AppSet.
 `tests/e2e/run.sh` installs `addons/traefik` and `addons/cert-manager`
 themselves, so the ingress e2e test runs the machines' versions and values.
 
-## Ingress controller: ingress-nginx or Traefik (MAIR-260)
+## Ingress controller: Traefik (MAIR-260, MAIR-1465)
 
-A machine runs exactly one ingress controller: both publish a LoadBalancer
-Service on 80/443 and k3s ServiceLB cannot bind a port twice. The Argo CD
-cluster label `mairie360.fr/ingress` (ansible var `ingress_controller`)
-chooses it: `traefik` → `traefik-appset.yaml` (`addons/traefik`), anything
-else → `ingress-nginx-appset.yaml` (`addons/ingress-nginx`, retired upstream,
-kept until prod has switched). Both carry the Argo CD resources finalizer, so
-flipping the label removes one controller and installs the other. The
-instance values must say the same (`global.ingressController`). Procedure and
-rollback: `docs/adr/0001-replace-ingress-nginx.md`.
+Every machine runs Traefik (`traefik-appset.yaml`, `addons/traefik`), chosen
+by the Argo CD cluster label `mairie360.fr/ingress=traefik` (ansible var
+`ingress_controller`). ingress-nginx, retired upstream, was removed once prod
+had switched (MAIR-1465): a machine with any other label gets no ingress
+controller, so set `ingress_controller: traefik` on every new host until it
+becomes the default. The instance values must say the same
+(`global.ingressController`). History: `docs/adr/0001-replace-ingress-nginx.md`.
 
 ## Why the instances ApplicationSet is not here
 

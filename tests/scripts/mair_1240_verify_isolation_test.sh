@@ -17,7 +17,7 @@ cat > "$TMP/bin/kubectl" <<'SH'
 a="$*"
 case "$a" in
   *"get deploy dev-core-api") [ "${CORE:-0}" = 1 ]; exit ;;
-  *"get svc dev-mairie360-api -o jsonpath="*) printf '3008'; exit 0 ;;
+  *"get svc dev-mairie360-api -o jsonpath="*) printf '3000'; exit 0 ;;
   *" run verify-probe-"*)
     labels=""; case "$a" in *--labels=*) labels="${a#*--labels=}"; labels="${labels%% *}" ;; esac
     url="${a##* }"
@@ -53,9 +53,9 @@ echo "== cut over: mairie360-api, mairie360-bff only"
 run merged CORE=0 REACHES="app=mairie360-bff,app.kubernetes.io/component=bff"
 check "no probe targets the retired core-api" "! probes merged | grep -q core-api"
 check "the allowed probe is labelled like mairie360-bff, on the Service port" \
-  "probes merged | grep -qx 'verify-probe-allow|app=mairie360-bff,app.kubernetes.io/component=bff|http://dev-mairie360-api:3008/health'"
+  "probes merged | grep -qx 'verify-probe-allow|app=mairie360-bff,app.kubernetes.io/component=bff|http://dev-mairie360-api:3000/health'"
 check "a generic bff pod is probed and refused" \
-  "probes merged | grep -qx 'verify-probe-deny-bff|app.kubernetes.io/component=bff|http://dev-mairie360-api:3008/health' && steps merged | grep -q 'OK.*only mairie360-bff may call mairie360-api'"
+  "probes merged | grep -qx 'verify-probe-deny-bff|app.kubernetes.io/component=bff|http://dev-mairie360-api:3000/health' && steps merged | grep -q 'OK.*only mairie360-bff may call mairie360-api'"
 check "steps 8 and 9 pass on a healthy cut-over instance" \
   "! steps merged | grep -q FAIL && steps merged | grep -q 'OK.*authorised traffic accepted'"
 
