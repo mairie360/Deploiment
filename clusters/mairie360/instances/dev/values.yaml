@@ -87,7 +87,7 @@ global:
       message-api: { enabled: false }
       elearning-api: { enabled: false }
       auth-api:      { port: 3007 }
-      mairie360-api: { port: 3008 }
+      mairie360-api: { port: 3000 }
   bffs:
     instances:
       user-bff: { enabled: false }
@@ -307,7 +307,7 @@ Fronts:
     login-front:
       enabled: true
       port: 5000
-      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-f4f750b" }
+      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-b5d326b" }
       env:
         - name: DASHBOARD_FRONT_URL
           value: "https://app.{{ .Values.global.domain }}/"

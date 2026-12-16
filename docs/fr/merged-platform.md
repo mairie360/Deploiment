@@ -37,7 +37,14 @@ leur configuration.
 
   Les règles larges (`allow-from-fronts`, `allow-from-bffs`) excluent ces services : un ancien front
   ou BFF ne peut pas les joindre. `global.compliance.callers` liste qui peut appeler
-  `compliance-api`.
+  `compliance-api`. `mairie360-api` fait effacer les comptes par `compliance-api` : avec
+  `global.compliance.enabled`, les deux reçoivent `COMPLIANCE_API_TOKEN` (`<release>-app-secrets`,
+  généré une fois par `scripts/seal-secrets.sh`) et les appelants `COMPLIANCE_API_URL`.
+  `mairie360-api` refuse de démarrer sans eux : avant de déployer un `mairie360-api` qui efface par
+  lui, activer `global.compliance.enabled`, ajouter une entrée `APIs.instances.compliance-api` activée
+  avec son image (l'interrupteur seul ne déploie aucun service de conformité), garder `mairie360-api`
+  dans `global.compliance.callers` (une liste qui l'omet ne lui donne aucune des deux variables) et
+  resceller.
 
 ## Secrets ajoutés après le scellement d'une instance
 
@@ -75,10 +82,11 @@ les sections, ses values :
 - listent les anciens hôtes des fronts dans `ingress.redirects` (voir plus bas) ;
 - limitent `ingress.websocket.paths` et `global.observability.apis` aux nouveaux services.
 
-Dev bascule d'abord, puis staging, puis prod (avec validation). Les tests unitaires qui couvrent le
-comportement du chart pour les anciens services lisent
-`charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml` (dev avant sa bascule) jusqu'à la
-bascule du dernier environnement.
+Dev bascule d'abord, puis staging, puis prod (avec validation). Tous les environnements sont basculés :
+dev (MAIR-1240), staging (MAIR-1391) et prod (MAIR-1423, dans `clusters/_base/prod.yaml`, donc toutes
+les instances prod suivent). Les tests unitaires qui couvrent le comportement du chart pour les anciens
+services lisent encore `charts/mairie360-stack/tests/fixtures/legacy-platform-values.yaml` (dev avant sa
+bascule) ; eux et la fixture partent quand les anciens services quittent le chart.
 
 ## Anciens hôtes des fronts
 

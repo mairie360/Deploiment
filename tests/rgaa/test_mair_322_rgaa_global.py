@@ -104,7 +104,8 @@ class Pins(Fixture):
 
     def test_MAIR_322_every_prod_front_is_known(self):
         pins = rgaa.prod_pins(str(ROOT / "clusters" / "_base" / "prod.yaml"))
-        self.assertEqual(len(pins), 8)
+        # login-front and the single front since prod's cut-over (MAIR-1423)
+        self.assertEqual(len(pins), 2)
 
 
 class Gate(Fixture):
