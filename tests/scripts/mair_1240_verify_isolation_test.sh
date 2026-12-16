@@ -7,6 +7,8 @@
 # port of mairie360-api's Service, and logs every probe pod; a probe succeeds
 # when its labels are in $REACHES (space-separated label sets).
 set -uo pipefail
+# No pause between the tries of the Redis probe of step 6 (MAIR-1360).
+export VERIFY_RETRY_DELAY=0
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

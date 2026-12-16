@@ -146,6 +146,10 @@ database:
   resources:
     requests: { memory: "96Mi", cpu: "100m" }
     limits:   { memory: "384Mi", cpu: "1000m" }
+  # auth-api + mairie360-api, 5 pool connections each, + ~10 for Liquibase,
+  # backups, restore test, exporter and superuser slots.
+  postgresql:
+    maxConnections: 20
 
 redis:
   secret:
@@ -314,6 +318,8 @@ Fronts:
       enabled: true
       port: 5000
       image: { repository: ghcr.io/mairie360/login-front, tag: "dev-b5d326b" }
+      # Static probe route (no page render, outside the middleware).
+      probePath: /api/health
       env:
         - name: DASHBOARD_FRONT_URL
           value: "https://app.{{ .Values.global.domain }}/"
@@ -324,6 +330,8 @@ Fronts:
       port: 5008
       host: app
       image: { repository: ghcr.io/mairie360/mairie360-front, tag: "dev-2fd0c70" }
+      # Static probe route (no page render, outside the middleware).
+      probePath: /api/health
       env:
         # The browser sends the PDF and video files of a course straight to the
         # e-learning bucket (presigned PUT signed by mairie360-api, path-style

@@ -63,6 +63,8 @@ spec:
             - "max_connections={{ .Values.postgresql.maxConnections }}"
             - "-c"
             - "shared_buffers={{ .Values.postgresql.sharedBuffers }}"
+            - "-c"
+            - "work_mem={{ .Values.postgresql.workMem }}"
             {{- if include "mairie360.dbTls" . }}
             # TLS only from the pods (pg_hba of the ConfigMap), TLS 1.2 or later.
             - "-c"

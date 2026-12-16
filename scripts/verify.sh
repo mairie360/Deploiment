@@ -229,8 +229,16 @@ done
 step 6 "Redis requires authentication"
 # Unauthenticated PING from a bff-labelled pod (admitted on 6379 by the redis
 # NetworkPolicy): the ACL must answer NOAUTH, never PONG. No pods/exec needed.
-REPLY=$(probe redis "app.kubernetes.io/component=bff" \
-          curl -s -m 5 "gopher://${RELEASE}-redis:6379/_PING%0D%0AQUIT%0D%0A" 2>/dev/null || true)
+# A probe pod starts slowly on a loaded machine (a DEV1-M) and one
+# try then got no answer while Redis was up: up to three tries, a fresh pod
+# each, before "no answer". Any answer ends the loop, PONG included.
+REPLY=""
+for try in 1 2 3; do
+  REPLY=$(probe "redis-${try}" "app.kubernetes.io/component=bff" \
+            curl -s -m 10 "gopher://${RELEASE}-redis:6379/_PING%0D%0AQUIT%0D%0A" 2>/dev/null || true)
+  case "$REPLY" in *PONG*|*NOAUTH*|*-ERR*) break ;; esac
+  [ "$try" -lt 3 ] && sleep "${VERIFY_RETRY_DELAY:-5}"
+done
 case "$REPLY" in
   *PONG*)          ko "Redis answers WITHOUT authentication" ;;
   *NOAUTH*|*-ERR*) ok "Redis refuses unauthenticated connections" ;;
