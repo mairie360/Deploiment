@@ -73,6 +73,10 @@ helm dependency build ./charts/mairie360-stack
 ./scripts/release-manifest.py new 1.2.0
 ./scripts/release-manifest.py check --remote
 
+# Promote a whole release (MAIR-1243): mairie360/CICD's promote-all.yml dispatches every repo's
+# promotion on the manifest's commits, layer by layer, then opens ONE PR here with the new tags
+# (releases/README.md): gh workflow run promote-all.yml -R mairie360/CICD -f environment=staging -f release=1.2.0
+
 # Values files of an instance, in the instances AppSet's order
 # (clusters/_base/<env>.yaml, values.yaml, [secrets.yaml]): every render goes
 # through it.

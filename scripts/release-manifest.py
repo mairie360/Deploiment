@@ -31,7 +31,8 @@ OWNER = "mairie360"
 # Every service repo of the merged platform (MAIR-1240), in promotion order: the database, the
 # authentication API (the business API's stacks run it), the business and compliance APIs, the
 # BFF, then the fronts. The former microservices stay in prod until its cut-over but are no longer
-# released: a release only promotes these repos.
+# released: a release only promotes these repos. mairie360/CICD's promote-all.yml
+# (actions/promote/promote-all, MAIR-1243) promotes the same list, in the same order: keep both.
 REPOS = [
     "Database",
     "Auth_API",

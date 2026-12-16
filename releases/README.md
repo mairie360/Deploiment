@@ -20,6 +20,15 @@ repos:
 - The promotions of the release run on those commits: `gh workflow run promote-staging.yml -f
   sha=<sha>` then `promote-prod.yml -f sha=<sha>`. A commit merged on `main` after the manifest
   (Renovate) is not promoted and does not block the release.
+- **Promote the whole release in one run (MAIR-1243)**: `gh workflow run promote-all.yml -R
+  mairie360/CICD -f environment=staging -f release=<version>` (then `-f environment=prod`)
+  dispatches the promotion of every repo on its manifest commit, layer after layer (database,
+  authentication API, business and compliance APIs, BFF, fronts), skips a repo already promoted,
+  and opens **one** pull request here pinning the new tags (staging values, or
+  `clusters/_base/prod.yaml` plus the `semver` of the manifest for prod). Merge it, then run
+  `Promote` as usual (staging is still synced by hand). `-f dry_run=true` only writes the plan and
+  the diff of that pull request in the run summary. That PR only moves tags: it is a mechanical PR
+  (MAIR-1248), no ticket nor reviewer needed.
 - Create one with `scripts/release-manifest.py new <version>` (needs `gh` logged in): for each repo,
   main's newest commit with a pipeline (release journal and `[skip ci]` commits left out). A manifest
   is never rewritten; only `semver` is filled in as repos reach prod.
