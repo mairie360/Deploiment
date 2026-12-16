@@ -27,7 +27,7 @@ tests:
 
   - it: refuse une image sans tag explicite
     set:
-      APIs.instances.core-api.image.tag: ""
+      APIs.instances.auth-api.image.tag: ""
     templates: [charts/APIs/templates/deployment.yaml]
     asserts:
       - failedTemplate:
@@ -52,15 +52,17 @@ tests:
   - it: ne rend aucun Ingress quand aucun front n'est activé (un Ingress sans rules est refusé par l'API server)
     set:
       Fronts.instances: null
+      # The redirects need the front they point at (MAIR-1240).
+      ingress.redirects: null
     templates: [templates/ingress.yaml]
     asserts:
       - hasDocuments: { count: 0 }
 
   - it: l'Ingress ne liste que les fronts activés
     set:
-      Fronts.instances.admin-front.enabled: false
+      Fronts.instances.login-front.enabled: false
     templates: [templates/ingress.yaml]
     asserts:
       - notMatchRegex:
           path: spec.rules[*].host
-          pattern: '^admin\.'
+          pattern: '^login\.'

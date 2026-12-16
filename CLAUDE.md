@@ -145,6 +145,22 @@ left out; no report at all → warning, pass. `note <version>` writes the platfo
 headers, link text, emoji); `.github/workflows/release-note.yml` publishes it as the release
 `platform-v<version>`. Tests: `tests/rgaa/` (CI, fake `gh`). Docs: `docs/en|fr/rgaa-global-rate.md`.
 
+## Jira acceptance tickets (`scripts/jira-recette-sync.py`)
+
+When `staging` or `prod` moves, `.github/workflows/jira-recette-sync.yaml` compares the image tags
+of the mairie360 instance of that environment before and after (base, `values.yaml`, `images.yaml`,
+merged like the instances AppSet), lists the commits of each moved image's repository between the
+two tags (GitHub compare: `dev-/staging-<sha>` → that commit, `X.Y.Z` → `vX.Y.Z`; `IMAGE_REPOS`
+maps image → repo, add a new service there) and posts their MAIR keys to the n8n workflow
+« Recette Jira : synchro des promotions Deploiment » (webhook `recette-jira-sync`, header
+`X-Auth-Header`). n8n holds the Jira credentials and moves the linked REC tickets forward:
+`A tester` → `Staging` → `En prod`, never backwards, never a ticket labelled `obsolete`, with a
+comment naming the promotion; its answer (plan, moved, unmatched) goes to the job summary. Triggered by a push (argocd-image-updater on `staging`) and by
+the `jira` job of `Promote` (its own push uses GITHUB_TOKEN, which starts no workflow); not on a
+rollback. Secret `N8N_WEBHOOK_SECRET` (org): without it the summary lists the keys and nothing is
+sent; `--dry-run` (workflow_dispatch) asks n8n for its plan without moving anything. A branch move is not a deployment: staging is synced by hand in Argo CD.
+Tests: `tests/jira/` (CI).
+
 ## GDPR decisions (`compliance/`, MAIR-294)
 
 `compliance/<org>/` holds a mairie's GDPR decisions (`register.yaml`, `retention.yaml`,
@@ -229,7 +245,6 @@ describes desired state.
 | `sealed-secrets-appset.yaml` | AppSet, clusters generator | `sealed-secrets-<cluster>` from `bootstrap/addons/sealed-secrets` (2.22.0, key renewal off) | instances only |
 | `cert-manager-appset.yaml` | AppSet, clusters generator | `cert-manager-<cluster>` from `bootstrap/addons/cert-manager` (v1.21.2) | instances only |
 | `cluster-issuer-appset.yaml` | AppSet, clusters generator | applies `bootstrap/cluster-addons/` (ClusterIssuers, and the ValidatingAdmissionPolicy refusing any binding to cluster-admin/admin/edit outside kube-system, `tests/scripts/mair_1298_*` on a k3s container) | instances only |
-| `ingress-nginx-appset.yaml` | AppSet, clusters generator | `bootstrap/addons/ingress-nginx` (4.15.1, last release, retired upstream), default IngressClass | instances **not** labelled `mairie360.fr/ingress=traefik` |
 | `traefik-appset.yaml` | AppSet, clusters generator | `bootstrap/addons/traefik` (chart 41.6.0 = v3.7.13) | instances labelled `mairie360.fr/ingress=traefik` |
 | `image-updater-app.yaml` | Application | `argocd-image-updater` 1.3.1, pinned in the manifest, follows `main` | in-cluster (Argo CD machine) |
 | `projects.yaml` | AppProjects (wave -1) | `mairie360-platform` (the rows above) and `mairie360-instances` (the instances AppSet, ansible) | Argo CD machine |
@@ -253,16 +268,16 @@ it, which excludes the Argo CD machine itself (`in-cluster`, unlabelled) — it
 needs no public ingress, no cert-manager, no database.
 
 **The `mairie360.fr/ingress` label (MAIR-260)** picks the ingress controller
-of a machine: `traefik` → Traefik, absent or anything else → ingress-nginx.
+of a machine: `traefik` → Traefik; absent or anything else → no controller
+since MAIR-1465.
 Only one can own 80/443 (ServiceLB). Ansible writes it from the host var
-`ingress_controller` (`k8s_instance_link`, `site.yml --tags labels`). Both
-controller AppSets carry the Argo CD resources finalizer, so a flip deletes
-the old controller. The instance values must agree:
+`ingress_controller` (`k8s_instance_link`, `site.yml --tags labels`). The
+Traefik AppSet carries the Argo CD resources finalizer. The instance values must agree:
 `global.ingressController`.
 
 ### HTTPS chain
 
-`ingress-nginx-appset` or `traefik-appset` (one per machine, default
+`traefik-appset` (one per machine, default
 IngressClass; k3s's bundled Traefik stays disabled so the version is pinned
 here) → `cert-manager-appset` → `cluster-issuer-appset` (`letsencrypt-prod` /
 `-staging`, HTTP-01 solver class `traefik` by default since MAIR-795, `nginx` before) → the
@@ -303,13 +318,13 @@ kube-proxy short-circuits pod traffic to it. A provider that NATs the public
 IP instead would need k3s `node-external-ip` (ansible, `k8s_node`), not
 `hostAliases` here.
 
-**ingress-nginx is retired upstream (March 2026)**: 4.15.1 is its last
-release and gets no more security fixes. It is being replaced by Traefik one
-machine at a time (dev → staging → prod, with rollback): decision and
-procedure in `docs/adr/0001-replace-ingress-nginx.md` (accepted, MAIR-260).
-`ingress-nginx-appset.yaml` is deleted once prod has switched. Keep
-controller >= v1.13.2 while cert-manager >= 1.18 is used: its HTTP-01 solver
-Ingress uses `pathType: Exact` (MAIR-228).
+**ingress-nginx is gone (MAIR-1465)**: retired upstream in March 2026, it was
+replaced by Traefik on every machine, prod included (MAIR-1423); decision in
+`docs/adr/0001-replace-ingress-nginx.md` (MAIR-260). `ingress-nginx-appset.yaml`
+and `bootstrap/addons/ingress-nginx` were removed: a machine whose cluster
+label is not `traefik` now gets **no** ingress controller. Until ADR 0001's
+step 2 makes `traefik` the default (ansible `ingress_controller` still
+defaults to `nginx`), set `ingress_controller: traefik` on every new host.
 
 ### The umbrella chart: `charts/mairie360-stack` (v0.6.x)
 
@@ -437,11 +452,14 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
     back into the subcharts' globals. Every reader of those maps goes through
     `mairie360.declared` (umbrella `_helpers.tpl`), which drops such entries.
 
-  **Dev is cut over** (only the merged platform, `auth-api` alone signs, the
-  former front hosts redirect to `app`); staging and prod still run the old
-  services. The suites testing the chart for the old services read
-  `tests/fixtures/legacy-platform-values.yaml` (dev before its cut-over), not
-  the live dev values; `tests/mair_1240_cutover_dev_test.yaml` checks dev itself.
+  **Every environment is cut over** (only the merged platform, `auth-api` alone
+  signs, the former front hosts redirect to `app`; staging since MAIR-1391,
+  prod since MAIR-1423 through `clusters/_base/prod.yaml`). The suites testing the chart for the old
+  services read `tests/fixtures/legacy-platform-values.yaml` (dev before its
+  cut-over), not the live dev or staging values;
+  `tests/mair_1240_cutover_dev_test.yaml`,
+  `tests/mair_1391_cutover_staging_test.yaml` and
+  `tests/mair_1423_cutover_prod_test.yaml` check those instances.
   `tests/mair_1240_merged_platform_test.yaml`,
   `tests/scripts/mair_1240_verify_signers_test.sh`,
   `tests/scripts/mair_1240_seal_internal_token_test.sh`.
@@ -668,6 +686,15 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   `masking-patterns.yaml`: change both together. `observability.cockpit.logsEndpoint`
   turns on the logs pipeline. Container stdout is not collected yet: only OTLP
   logs go through the masking. `tests/compliance_service_test.yaml`.
+  The erasure of an account goes through it: compliance-api requires
+  `COMPLIANCE_API_TOKEN` (`<release>-app-secrets`, optional key, generated once
+  by `scripts/seal-secrets.sh` like `INTERNAL_API_TOKEN`) and every API of
+  `global.compliance.callers` gets the same token plus `COMPLIANCE_API_URL`,
+  only while `global.compliance.enabled`. mairie360-api refuses to start
+  without both, so an instance running it needs `global.compliance.enabled`,
+  an enabled `APIs.instances.compliance-api` entry with its image,
+  `mairie360-api` kept in `global.compliance.callers`, and a re-seal first. `tests/mair_1314_compliance_token_test.yaml`,
+  `tests/scripts/mair_1314_seal_compliance_token_test.sh`.
 - **Sync waves**: `-2` NetworkPolicies → `-1` Secrets/ConfigMaps/RBAC → `0`
   data (Postgres, Redis) → `1` migrations, the backup
   CronJob, the retention CronJob and the collector → `2` APIs →
@@ -1049,8 +1076,9 @@ and maintaining a parallel Kind topology is what produced the earlier
   core-api signing before the verifiers know the key logs users out):
   1. `values.yaml` only, `global.jwt.publicKey` listing the current **and**
      the new block; sync, wait for every API and BFF rollout;
-  2. the new `secrets.yaml`; sync, `kubectl rollout restart` core-api (env
-     from `secretKeyRef` is read at start only);
+  2. the new `secrets.yaml`; sync, `kubectl rollout restart` the signers of
+     `global.jwt.signing.instances` (`auth-api`; the script prints one restart per
+     `SIGNING_APIS` entry, env from `secretKeyRef` is read at start only);
   3. after `JWT_TIMEOUT`, drop the old block.
   core-api refuses to start when its private key matches no block of
   `JWT_PUBLIC_KEY`. The chart has no override of the Secret name: it is
