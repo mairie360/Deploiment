@@ -9,7 +9,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["entrypoint.sh"]
-          pattern: 'user core-api on >\$CORE_API_REDIS_PASSWORD ~core-api:\* ~revoked:\* ~session:\* resetchannels -@all \+get \+set \+del \+exists \+expire"'
+          pattern: 'user core-api on >\$CORE_API_REDIS_PASSWORD ~core-api:\* ~revoked:\* ~session:\* resetchannels -@all \+get \+set \+del \+exists \+expire \+incr \+ttl"'
 
   - it: the other APIs only read revoked:* (Redis 7 %R~ key permission)
     templates: [charts/redis/templates/configmap.yaml]

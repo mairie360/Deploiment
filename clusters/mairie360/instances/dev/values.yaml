@@ -87,7 +87,7 @@ global:
       message-api: { enabled: false }
       elearning-api: { enabled: false }
       auth-api:      { port: 3007 }
-      mairie360-api: { port: 3008 }
+      mairie360-api: { port: 3000 }
   bffs:
     instances:
       user-bff: { enabled: false }
@@ -317,7 +317,7 @@ Fronts:
     login-front:
       enabled: true
       port: 5000
-      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-f4f750b" }
+      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-b5d326b" }
       # Static probe route (no page render, outside the middleware).
       probePath: /api/health
       env:
@@ -332,3 +332,9 @@ Fronts:
       image: { repository: ghcr.io/mairie360/mairie360-front, tag: "dev-2fd0c70" }
       # Static probe route (no page render, outside the middleware).
       probePath: /api/health
+      env:
+        # The browser sends the PDF and video files of a course straight to the
+        # e-learning bucket (presigned PUT signed by mairie360-api, path-style
+        # URLs on S3_ENDPOINT): the CSP connect-src of the front opens that origin.
+        - name: ELEARNING_STORAGE_ORIGIN
+          value: "https://s3.fr-par.scw.cloud"
