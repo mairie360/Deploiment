@@ -132,7 +132,10 @@ backup:
     region: "fr-par"
 
 APIs:
-  # MAIR-565: every prod instance keeps 2 warm connections per API process.
+  # Every session token carries a revocable `sid` (MAIR-1292): refuse the others.
+  requireSession: true
+  # MAIR-565: every prod instance keeps 2 warm connections per API process;
+  # 5 APIs x 15 stays far below Postgres' max_connections (200).
   dbPool:
     minConnections: 2
     maxConnections: 15
