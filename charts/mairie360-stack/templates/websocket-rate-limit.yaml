@@ -1,0 +1,26 @@
+{{- /*
+Handshake rate of the WebSocket Ingress per client address: every handshake
+costs the front an upstream connection to the BFF, so a client outside a
+browser must not open them in bulk. Traefik is the edge (externalTrafficPolicy
+Local, forwarded headers not trusted), so the default source criterion, the TCP
+peer, is the client. Rendered only on a Traefik instance (the CRD) with
+WebSocket routes, whose Ingress references it. The front also caps the sockets
+it holds (Mairie360_Web_Service server/ws-relay.cjs). nginx gets limit-rpm on
+the Ingress instead (mairie360.websocketIngressAnnotations).
+*/ -}}
+{{- $wsRate := (.Values.ingress.websocket | default dict).rateLimit | default dict -}}
+{{- if and .Values.ingress.enabled (eq (include "mairie360.ingressController" .) "traefik") (gt (int ($wsRate.perMinute | default 0)) 0) ((.Values.ingress.websocket | default dict).paths) }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "mairie360.websocketRateLimitMiddleware" . }}
+  labels:
+    {{- include "mairie360.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  rateLimit:
+    average: {{ int $wsRate.perMinute }}
+    period: 1m
+    burst: {{ int ($wsRate.burst | default 1) }}
+{{- end }}

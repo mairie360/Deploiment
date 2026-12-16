@@ -345,8 +345,9 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   per-IP rate limits see the browser. Change both together if the pod CIDR
   changes; never list a public range. An instance `env` entry
   `TRUST_PROXY` replaces the injected one. The fronts of
-  `Fronts.trustIngressIpHeadersInstances` (`login-front`, the only one that
-  reads it) get `TRUST_INGRESS_IP_HEADERS=true` under the same condition
+  `Fronts.trustIngressIpHeadersInstances` (`login-front` and `mairie360-front`, the
+  ones that read it; the single front also needs it for the per-client socket cap of
+  its WebSocket relay) get `TRUST_INGRESS_IP_HEADERS=true` under the same condition
   plus `global.networkPolicy.enabled` (the ingress must be the only way in),
   or they would not relay the client IP to BFF_user at all (MAIR-414,
   `tests/trust_ingress_headers_test.yaml`).
@@ -482,7 +483,11 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   fronts router keeps `/ws`. On nginx it gets `proxy-read/send-timeout`
   (`ingress.websocket.timeoutSeconds`, 3600) and no proxy buffering.
   `ingress.annotations` are not copied onto it, only
-  `ingress.websocket.annotations`. Nothing else is needed: the WebSocket uses
+  `ingress.websocket.annotations`. `ingress.websocket.rateLimit` (30 handshakes a
+  minute per client address, burst 20; `perMinute: 0` turns it off) limits the
+  handshakes, each of which costs the front an upstream connection: a Traefik
+  `rateLimit` Middleware (`templates/websocket-rate-limit.yaml`, the only Middleware
+  of this route) or nginx `limit-rpm` (`tests/mair_1306_ws_ingress_limits_test.yaml`). Nothing else is needed: the WebSocket uses
   the HTTP ports of ingress → front → BFF → API, so no NetworkPolicy changes,
   and no session affinity (Message_API fans signals out through Redis to
   every replica, the front and the BFF relay one connection each). The e2e
