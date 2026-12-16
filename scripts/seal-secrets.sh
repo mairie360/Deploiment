@@ -188,7 +188,10 @@ REDIS_ROLES="core-api project-api calendar-api message-api elearning-api complia
 # global.compliance.enabled.
 # mairie360-api and auth-api: the roles of the single business API and of the
 # authentication API, sealed ahead of their instances.
-DB_ROLES="core-api project-api calendar-api message-api elearning-api compliance-api mairie360-api auth-api"
+# metrics-exporter and retention-job: the login roles of the Postgres exporter
+# and of the retention CronJob (global.database.maintenanceRoles), sealed
+# ahead of that switch.
+DB_ROLES="core-api project-api calendar-api message-api elearning-api compliance-api mairie360-api auth-api metrics-exporter retention-job"
 
 for bin in kubectl kubeseal openssl; do
   command -v "$bin" >/dev/null || { echo "manquant : $bin"; exit 1; }

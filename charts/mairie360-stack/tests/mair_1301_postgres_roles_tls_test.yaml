@@ -1,0 +1,255 @@
+suite: "MAIR-1301: maintenance roles instead of the superuser, TLS to Postgres"
+# The Postgres exporter and the retention CronJob logged in as the superuser,
+# and every client spoke to Postgres in plaintext (the exporter even forced
+# sslmode=disable). global.database.maintenanceRoles gives them their own
+# roles, global.database.tls a certificate checked by every client.
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+release:
+  name: r
+  namespace: mairie360-dev
+tests:
+  # ---- off: nothing changes -------------------------------------------------
+  - it: "off: the exporter keeps the superuser and its plaintext URL"
+    templates: [charts/observability/templates/postgres-exporter.yaml]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATA_SOURCE_USER
+            valueFrom:
+              secretKeyRef: { name: r-database-secret, key: POSTGRES_USER }
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DATA_SOURCE_URI, value: "r-database:5432/$(POSTGRES_DB)?sslmode=disable" }
+        documentIndex: 0
+      - notExists: { path: "spec.template.spec.volumes" }
+        documentIndex: 0
+
+  - it: "off: Liquibase passes no maintenance role password and no TLS parameter"
+    templates: [charts/liquibase/templates/job.yaml]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: LIQUIBASE_COMMAND_URL, value: "jdbc:postgresql://r-database:5432/mairie_db_dev" }
+      - notMatchRegex: { path: "spec.template.spec.containers[0].args[0]", pattern: "metrics_exporter_password|retention_job_password" }
+      - notExists: { path: "spec.template.spec.containers[0].env[?(@.name == 'PGSSLMODE')]" }
+
+  - it: "off: no certificate, no TLS argument to Postgres"
+    templates: [charts/database/templates/tls.yaml, charts/database/templates/statefulset.yaml]
+    asserts:
+      - hasDocuments: { count: 0 }
+        template: charts/database/templates/tls.yaml
+      - notContains: { path: "spec.template.spec.containers[0].args", content: "ssl=on" }
+        template: charts/database/templates/statefulset.yaml
+      - lengthEqual: { path: "spec.template.spec.containers", count: 1 }
+        template: charts/database/templates/statefulset.yaml
+
+  # ---- maintenance roles ----------------------------------------------------
+  - it: the exporter logs in as metrics_exporter
+    templates: [charts/observability/templates/postgres-exporter.yaml]
+    set: { global.database.maintenanceRoles: true }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DATA_SOURCE_USER, value: metrics_exporter }
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATA_SOURCE_PASS
+            valueFrom:
+              secretKeyRef: { name: r-database-secret, key: METRICS_EXPORTER_PASSWORD }
+        documentIndex: 0
+      - notExists: { path: "spec.template.spec.containers[0].env[?(@.valueFrom.secretKeyRef.key == 'POSTGRES_PASSWORD')]" }
+        documentIndex: 0
+
+  - it: the retention CronJob logs in as retention_job, never with the superuser password
+    templates: [charts/retention/templates/cronjob.yaml]
+    set: { global.database.maintenanceRoles: true }
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: { name: PGUSER, value: retention_job }
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: PGPASSWORD
+            valueFrom:
+              secretKeyRef: { name: r-database-secret, key: RETENTION_JOB_PASSWORD }
+      - notExists: { path: "spec.jobTemplate.spec.template.spec.containers[0].env[?(@.valueFrom.secretKeyRef.key == 'POSTGRES_PASSWORD')]" }
+
+  - it: the migration sets both role passwords from the database Secret
+    templates: [charts/liquibase/templates/job.yaml]
+    set: { global.database.maintenanceRoles: true }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: METRICS_EXPORTER_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: r-database-secret, key: METRICS_EXPORTER_PASSWORD }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RETENTION_JOB_PASSWORD
+            valueFrom:
+              secretKeyRef: { name: r-database-secret, key: RETENTION_JOB_PASSWORD }
+      - matchRegex: { path: "spec.template.spec.containers[0].args[0]", pattern: '-Dmetrics_exporter_password="\$METRICS_EXPORTER_PASSWORD"' }
+      - matchRegex: { path: "spec.template.spec.containers[0].args[0]", pattern: '-Dretention_job_password="\$RETENTION_JOB_PASSWORD"' }
+
+  - it: a generated database Secret carries both passwords
+    templates: [charts/database/templates/secret.yaml]
+    set:
+      global.database.maintenanceRoles: true
+      database.secret.create: true
+      database.env.POSTGRES_PASSWORD: pw
+      database.rolePasswords:
+        { core-api: a, project-api: a, calendar-api: a, message-api: a, elearning-api: a,
+          mairie360-api: a, auth-api: a, metrics-exporter: m, retention-job: r }
+    asserts:
+      - equal: { path: "stringData.METRICS_EXPORTER_PASSWORD", value: m }
+      - equal: { path: "stringData.RETENTION_JOB_PASSWORD", value: r }
+
+  # ---- TLS: server --------------------------------------------------------------
+  - it: a CA of the namespace signs the server certificate, under every name a client dials
+    templates: [charts/database/templates/tls.yaml]
+    set: { global.database.tls.enabled: true }
+    asserts:
+      - hasDocuments: { count: 5 }
+      - isKind: { of: Issuer }
+        documentIndex: 0
+      - equal: { path: "spec.isCA", value: true }
+        documentIndex: 1
+      - equal: { path: "spec.ca.secretName", value: r-database-ca }
+        documentIndex: 2
+      - equal: { path: "spec.secretName", value: r-database-tls }
+        documentIndex: 3
+      - equal: { path: "spec.issuerRef", value: { name: r-database-ca, kind: Issuer } }
+        documentIndex: 3
+      - contains: { path: "spec.dnsNames", content: r-database }
+        documentIndex: 3
+      - contains: { path: "spec.dnsNames", content: r-database.mairie360-dev.svc.cluster.local }
+        documentIndex: 3
+      - contains: { path: "spec.dnsNames", content: r-database-hl.mairie360-dev.svc }
+        documentIndex: 3
+      # Ed25519 breaks SCRAM channel binding in libpq.
+      - equal: { path: "spec.privateKey.algorithm", value: ECDSA }
+        documentIndex: 3
+
+  - it: Postgres refuses plaintext from any address but the loopback
+    templates: [charts/database/templates/tls.yaml]
+    set: { global.database.tls.enabled: true }
+    documentIndex: 4
+    asserts:
+      - isKind: { of: ConfigMap }
+      - matchRegex: { path: 'data["pg_hba.conf"]', pattern: 'hostssl +all +all +0\.0\.0\.0/0 +scram-sha-256' }
+      - matchRegex: { path: 'data["pg_hba.conf"]', pattern: 'hostnossl +all +all +0\.0\.0\.0/0 +reject' }
+      - notMatchRegex: { path: 'data["pg_hba.conf"]', pattern: '(?m)^host +all +all +0\.0\.0\.0/0' }
+
+  - it: Postgres serves the certificate with the key mounted 0640 and reloads it on renewal
+    templates: [charts/database/templates/statefulset.yaml]
+    set: { global.database.tls.enabled: true }
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].args", content: "ssl=on" }
+      - contains: { path: "spec.template.spec.containers[0].args", content: "ssl_min_protocol_version=TLSv1.2" }
+      - contains: { path: "spec.template.spec.containers[0].args", content: "hba_file=/etc/postgresql/hba/pg_hba.conf" }
+      - equal: { path: "spec.template.spec.volumes[?(@.name == 'tls')].secret.defaultMode", value: 0640 }
+      - equal: { path: "spec.template.spec.volumes[?(@.name == 'tls')].secret.secretName", value: r-database-tls }
+      - equal: { path: "spec.template.spec.containers[1].name", value: tls-reload }
+      - matchRegex: { path: "spec.template.spec.containers[1].args[0]", pattern: pg_reload_conf }
+      - exists: { path: 'spec.template.metadata.annotations["checksum/hba"]' }
+
+  - it: TLS is refused with CloudNativePG, which brings its own
+    templates: [charts/database/templates/cnpg-cluster.yaml]
+    set:
+      global.database.tls.enabled: true
+      database.cnpg.enabled: true
+    asserts:
+      - failedTemplate: { errorPattern: "CloudNativePG issues its own certificates" }
+
+  # ---- TLS: clients -------------------------------------------------------------
+  - it: every API and its wait-for-db verify the server with the CA only
+    templates: [charts/APIs/templates/deployment.yaml]
+    set: { global.database.tls.enabled: true }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: PGSSLMODE, value: verify-full }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: PGSSLROOTCERT, value: /etc/mairie360/database-ca/ca.crt }
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: { name: PGSSLMODE, value: verify-full }
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: { name: database-ca, mountPath: /etc/mairie360/database-ca, readOnly: true }
+      # Never the server key: only ca.crt is projected.
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: database-ca
+            secret:
+              secretName: r-database-tls
+              items: [{ key: ca.crt, path: ca.crt }]
+
+  - it: the exporter and Liquibase verify the server in their connection URL
+    templates: [charts/observability/templates/postgres-exporter.yaml, charts/liquibase/templates/job.yaml]
+    set: { global.database.tls.enabled: true }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DATA_SOURCE_URI, value: "r-database:5432/$(POSTGRES_DB)?sslmode=verify-full&sslrootcert=/etc/mairie360/database-ca/ca.crt" }
+        template: charts/observability/templates/postgres-exporter.yaml
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: LIQUIBASE_COMMAND_URL, value: "jdbc:postgresql://r-database:5432/mairie_db_dev?sslmode=verify-full&sslrootcert=/etc/mairie360/database-ca/ca.crt" }
+        template: charts/liquibase/templates/job.yaml
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: { name: database-ca, mountPath: /etc/mairie360/database-ca, readOnly: true }
+        template: charts/liquibase/templates/job.yaml
+
+  - it: retention and backup verify the server, the scratch copy stays on the loopback
+    templates: [charts/retention/templates/cronjob.yaml, charts/backup/templates/cronjob.yaml]
+    set:
+      global.database.tls.enabled: true
+      backup.sealing: { enabled: true, image: { tag: "1.2.0" }, inventoryImage: { tag: "3.0.1" } }
+      global.compliance.keyManager: { projectId: p, region: fr-par }
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: { name: PGSSLMODE, value: verify-full }
+        template: charts/retention/templates/cronjob.yaml
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].volumeMounts
+          content: { name: database-ca, mountPath: /etc/mairie360/database-ca, readOnly: true }
+        template: charts/retention/templates/cronjob.yaml
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: { name: PGSSLMODE, value: verify-full }
+        template: charts/backup/templates/cronjob.yaml
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args[0]
+          pattern: PGSSLMODE=disable pg_dump -Fc -h 127\.0\.0\.1
+        template: charts/backup/templates/cronjob.yaml
+
+  - it: the restore Job verifies the server too
+    templates: [charts/backup/templates/restore-job.yaml]
+    set:
+      global.database.tls.enabled: true
+      backup.restore: { enabled: true, snapshotId: "abcd1234", confirmDatabase: "db" }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: PGSSLMODE, value: verify-full }
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: database-ca
+            secret:
+              secretName: r-database-tls
+              items: [{ key: ca.crt, path: ca.crt }]

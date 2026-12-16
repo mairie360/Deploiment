@@ -18,6 +18,10 @@ spec:
     metadata:
       labels:
         {{- include "database.podLabels" . | nindent 8 }}
+      {{- if include "mairie360.dbTls" . }}
+      annotations:
+        checksum/hba: {{ include (print $.Template.BasePath "/tls.yaml") . | sha256sum }}
+      {{- end }}
     spec:
       {{- with .Values.global.imagePullSecret }}
       imagePullSecrets:
@@ -59,6 +63,19 @@ spec:
             - "max_connections={{ .Values.postgresql.maxConnections }}"
             - "-c"
             - "shared_buffers={{ .Values.postgresql.sharedBuffers }}"
+            {{- if include "mairie360.dbTls" . }}
+            # TLS only from the pods (pg_hba of the ConfigMap), TLS 1.2 or later.
+            - "-c"
+            - "ssl=on"
+            - "-c"
+            - "ssl_cert_file=/etc/postgresql/tls/tls.crt"
+            - "-c"
+            - "ssl_key_file=/etc/postgresql/tls/tls.key"
+            - "-c"
+            - "ssl_min_protocol_version=TLSv1.2"
+            - "-c"
+            - "hba_file=/etc/postgresql/hba/pg_hba.conf"
+            {{- end }}
           securityContext:
             runAsUser: 999
             runAsGroup: 999
@@ -112,8 +129,57 @@ spec:
             - name: data
               mountPath: /var/lib/postgresql
               subPath: postgres-data
+            {{- if include "mairie360.dbTls" . }}
+            - { name: tls, mountPath: /etc/postgresql/tls, readOnly: true }
+            - { name: hba, mountPath: /etc/postgresql/hba, readOnly: true }
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+        {{- if include "mairie360.dbTls" . }}
+        # Postgres reads its certificate at start and on reload only: reload
+        # it when cert-manager renews the Secret (the kubelet updates the
+        # files in place), or the old one is served until it expires.
+        - name: tls-reload
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c"]
+          args:
+            - |
+              last=$(cat /etc/postgresql/tls/tls.crt | md5sum)
+              while sleep {{ .Values.tlsReload.intervalSeconds }}; do
+                now=$(cat /etc/postgresql/tls/tls.crt | md5sum)
+                if [ "$now" != "$last" ] && psql -h 127.0.0.1 -U postgres -d postgres -Atqc 'SELECT pg_reload_conf()'; then
+                  echo "certificate renewed, configuration reloaded"; last=$now
+                fi
+              done
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 999
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - { name: tls, mountPath: /etc/postgresql/tls, readOnly: true }
+          resources:
+            {{- toYaml .Values.tlsReload.resources | nindent 12 }}
+      volumes:
+        # Root-owned, group 999 (fsGroup), 0640: the only modes Postgres
+        # accepts for a key it does not own.
+        - name: tls
+          secret:
+            secretName: {{ include "mairie360.dbTlsSecret" . }}
+            defaultMode: 0640
+            items:
+              - { key: tls.crt, path: tls.crt }
+              - { key: tls.key, path: tls.key }
+        - name: hba
+          configMap:
+            name: {{ include "database.fullname" . }}-hba
+        {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data
