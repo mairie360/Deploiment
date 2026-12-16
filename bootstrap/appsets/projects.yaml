@@ -3,7 +3,7 @@
 # lets an Application deploy anything from any repository anywhere.
 #
 #   mairie360-platform   the bootstrap/appsets/ add-ons (cert-manager,
-#                        sealed-secrets, ingress-nginx, Traefik, ClusterIssuers,
+#                        sealed-secrets, Traefik, ClusterIssuers,
 #                        argocd-image-updater): their chart repositories and
 #                        their own namespaces only; cluster-scoped resources
 #                        allowed, since they install CRDs, webhooks and RBAC.
@@ -32,13 +32,11 @@ spec:
   sourceRepos:
     - https://github.com/mairie360/Deploiment.git
     - https://charts.jetstack.io
-    - https://kubernetes.github.io/ingress-nginx
     - https://bitnami.github.io/sealed-secrets
     - https://traefik.github.io/charts
     - https://argoproj.github.io/argo-helm
   destinations:
     - { server: "*", namespace: cert-manager }
-    - { server: "*", namespace: ingress-nginx }
     - { server: "*", namespace: traefik }
     - { server: "*", namespace: kube-system }
     - { server: https://kubernetes.default.svc, namespace: argocd }
