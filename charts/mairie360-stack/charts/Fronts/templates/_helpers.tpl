@@ -68,6 +68,13 @@ Variables injectées dans TOUS les fronts :
 - name: COMMUNE_NAME
   value: {{ . | quote }}
 {{- end }}
+{{- /* The fronts verify the session cookie's signature before trusting it (the guard of the
+       single front answers 503 without a usable key, and reads the shell's role from the
+       verified claims only): same public key as the APIs and BFFs, never a private one. */}}
+{{- with ((($g.jwt | default dict).publicKey) | default "" | trim) }}
+- name: JWT_PUBLIC_KEY
+  value: {{ . | quote }}
+{{- end }}
 {{- $bffs := include "mairie360.declared" (((($g.bffs) | default dict).instances) | default dict) | fromJson }}
 {{- range $bffName, $bffConfig := $bffs }}
 - name: {{ $bffName | upper | replace "-" "_" }}_URL
