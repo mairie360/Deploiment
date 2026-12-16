@@ -66,9 +66,16 @@ traefik:
       forwardedHeaders:
         trustedIPs: []
         insecure: false
+      http:
+        # HSTS on every HTTPS answer of every host (extraObjects below): a
+        # browser that came once never tries plain HTTP again for two years,
+        # so a network attacker cannot strip the redirect on a later visit.
+        # Not on `web`: browsers ignore it over plain HTTP. No `preload`: the
+        # preload list is a separate, hard-to-undo registration.
+        middlewares:
+          - traefik-hsts@kubernetescrd
 
   # TLS 1.2 minimum, as ssl-protocols "TLSv1.2 TLSv1.3" on ingress-nginx.
-  # HSTS is not set here: it moves to MAIR-258 with rate limiting.
   tlsOptions:
     default:
       minVersion: VersionTLS12
@@ -101,3 +108,20 @@ traefik:
     - key: "node-role.kubernetes.io/control-plane"
       operator: Exists
       effect: NoSchedule
+
+  # The HSTS Middleware of the websecure entrypoint (above), in Traefik's own
+  # namespace: `traefik-hsts@kubernetescrd` is <namespace>-<name>. Covers the
+  # subdomains: every host of an instance is a subdomain of its global.domain
+  # and is served over HTTPS only.
+  extraObjects:
+    - apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata:
+        name: hsts
+        namespace: traefik
+      spec:
+        headers:
+          stsSeconds: 63072000
+          stsIncludeSubdomains: true
+          stsPreload: false
+          forceSTSHeader: false

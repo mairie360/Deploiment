@@ -1,0 +1,161 @@
+# MAIR-1300: outbound traffic is denied by default on every instance. A pod
+# reaches its namespace and the cluster DNS; the external services are opened
+# by name (CiliumNetworkPolicy toFQDNs), only for the pods that use them;
+# Postgres and Redis get no egress at all.
+suite: MAIR-1300 egress default deny
+values:
+  - ../../../clusters/_base/prod.yaml
+  - ../../../clusters/mairie360/instances/prod/values.yaml
+tests:
+  - it: "MAIR-1300: the default-deny of prod covers egress"
+    templates: [templates/network-policy.yaml]
+    documentIndex: 0
+    asserts:
+      - equal: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-default-deny }
+      - equal: { path: spec.podSelector, value: {} }
+      - contains: { path: spec.policyTypes, content: Egress }
+
+  - it: "MAIR-1300: staging denies egress too (dev: values_schema_test)"
+    templates: [templates/network-policy.yaml]
+    values:
+      - ../../../clusters/mairie360/instances/staging/values.yaml
+    documentIndex: 0
+    asserts:
+      - contains: { path: spec.policyTypes, content: Egress }
+
+  - it: "MAIR-1300: Postgres and Redis get no egress, not even DNS"
+    templates: [templates/network-policy.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-allow-egress }
+    asserts:
+      - equal:
+          path: spec.podSelector
+          value:
+            matchExpressions:
+              - { key: app.kubernetes.io/component, operator: NotIn, values: [database, cache] }
+      # namespace + DNS only: no address range, no world
+      - lengthEqual: { path: spec.egress, count: 2 }
+      - equal: { path: "spec.egress[1].to", value: [{ podSelector: {} }] }
+
+  - it: "MAIR-1300: no external name is opened to every pod"
+    templates: [templates/egress-fqdn-policy.yaml]
+    asserts:
+      - hasDocuments: { count: 4 }
+      - isKind: { of: CiliumNetworkPolicy }
+      - notEqual: { path: spec.endpointSelector, value: {} }
+      # DNS through Cilium's proxy first, so the names can be learned
+      - equal: { path: "spec.egress[0].toPorts[0].rules.dns", value: [{ matchPattern: "*" }] }
+
+  - it: "MAIR-1300: only the APIs that send e-mails reach Resend"
+    templates: [templates/egress-fqdn-policy.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-egress-resend }
+    asserts:
+      - equal:
+          path: spec.endpointSelector.matchExpressions[0]
+          value: { key: app, operator: In, values: [core-api, auth-api, mairie360-api, compliance-api] }
+      - equal:
+          path: "spec.egress[1].toFQDNs"
+          value: [{ matchName: smtp.resend.com }, { matchName: api.resend.com }]
+      - contains: { path: "spec.egress[1].toPorts[0].ports", content: { port: "587", protocol: TCP } }
+
+  - it: "MAIR-1300: the backups reach the bucket and Key Manager, by name"
+    templates: [templates/egress-fqdn-policy.yaml]
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-stack-egress-backup }
+    asserts:
+      - equal: { path: spec.endpointSelector, value: { matchLabels: { app.kubernetes.io/component: backup } } }
+      - equal:
+          path: "spec.egress[1].toFQDNs"
+          value: [{ matchName: s3.fr-par.scw.cloud }, { matchPattern: "*.s3.fr-par.scw.cloud" }, { matchName: api.scaleway.com }]
+      - equal: { path: "spec.egress[1].toPorts[0].ports", value: [{ port: "443", protocol: TCP }] }
+
+  - it: "MAIR-1300: egress left open renders no name rule and no egress deny"
+    set:
+      global.networkPolicy.egressDefaultDeny: false
+    templates: [templates/egress-fqdn-policy.yaml, templates/network-policy.yaml]
+    asserts:
+      - hasDocuments: { count: 0 }
+        template: templates/egress-fqdn-policy.yaml
+      - hasDocuments: { count: 1 }
+        template: templates/network-policy.yaml
+      - notContains: { path: spec.policyTypes, content: Egress }
+        template: templates/network-policy.yaml
+
+  - it: "MAIR-1300: an entry without names fails the render"
+    templates: [templates/egress-fqdn-policy.yaml]
+    set:
+      global.networkPolicy.egressFQDNs:
+        - { name: broken, selector: { matchLabels: { app: core-api } }, fqdns: [], ports: [443] }
+    asserts:
+      - failedTemplate: { errorMessage: "global.networkPolicy.egressFQDNs broken: fqdns must not be empty" }
+
+  - it: "MAIR-1300: an entry without selector fails the render"
+    templates: [templates/egress-fqdn-policy.yaml]
+    set:
+      global.networkPolicy.egressFQDNs:
+        - { name: broken, fqdns: [example.org], ports: [443] }
+    asserts:
+      - failedTemplate: { errorMessage: "global.networkPolicy.egressFQDNs broken: selector is required" }
+
+  - it: "MAIR-1300: the collector reaches its own Cockpit hosts, the usage export and the kubelet"
+    templates: [charts/observability/templates/network-policy.yaml]
+    set:
+      global.observability.enabled: true
+      observability.cockpit.metricsEndpoint: https://11111111-1111-1111-1111-111111111111.metrics.cockpit.fr-par.scw.cloud/otlp/v1/metrics
+      observability.cockpit.tracesEndpoint: https://11111111-1111-1111-1111-111111111111.traces.cockpit.fr-par.scw.cloud/otlp/v1/traces
+      observability.usage.enabled: true
+      observability.usage.services: [{ name: core-api, port: 3000 }]
+      observability.usage.export.enabled: true
+      observability.usage.export.endpoint: https://stats.example.org/v1/metrics
+      observability.usage.export.mairie: example
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-otel-collector-egress }
+    asserts:
+      - isKind: { of: CiliumNetworkPolicy }
+      - equal:
+          path: "spec.egress[1].toFQDNs"
+          value:
+            - { matchName: 11111111-1111-1111-1111-111111111111.metrics.cockpit.fr-par.scw.cloud }
+            - { matchName: 11111111-1111-1111-1111-111111111111.traces.cockpit.fr-par.scw.cloud }
+            - { matchName: stats.example.org }
+      - equal: { path: "spec.egress[2].toEntities", value: [host, remote-node] }
+      - equal: { path: "spec.egress[2].toPorts[0].ports", value: [{ port: "10250", protocol: TCP }] }
+
+  - it: "MAIR-1300: the collector scrapes cert-manager and the ingress controller in their namespaces only"
+    templates: [charts/observability/templates/network-policy.yaml]
+    values:
+      - ../../../clusters/mairie360/instances/staging/values.yaml
+    set:
+      global.observability.enabled: true
+      observability.cockpit.metricsEndpoint: https://11111111-1111-1111-1111-111111111111.metrics.cockpit.fr-par.scw.cloud/otlp/v1/metrics
+      observability.cockpit.tracesEndpoint: https://11111111-1111-1111-1111-111111111111.traces.cockpit.fr-par.scw.cloud/otlp/v1/traces
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-otel-collector-egress-scrape }
+    asserts:
+      - equal:
+          path: spec.egress
+          value:
+            - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cert-manager } } }]
+              ports: [{ protocol: TCP, port: 9402 }]
+            - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: traefik } } }]
+              ports: [{ protocol: TCP, port: 9100 }]
+
+  - it: "MAIR-1300: kube-state-metrics reaches the API server only"
+    templates: [charts/observability/templates/network-policy.yaml]
+    set:
+      global.observability.enabled: true
+      observability.cockpit.metricsEndpoint: https://11111111-1111-1111-1111-111111111111.metrics.cockpit.fr-par.scw.cloud/otlp/v1/metrics
+      observability.cockpit.tracesEndpoint: https://11111111-1111-1111-1111-111111111111.traces.cockpit.fr-par.scw.cloud/otlp/v1/traces
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-kube-state-metrics-egress }
+    asserts:
+      - equal: { path: spec.egress, value: [{ toEntities: [kube-apiserver] }] }
+
+  - it: "MAIR-1300: a CloudNativePG instance reaches the API server and its backup bucket"
+    templates: [charts/database/templates/network-policy.yaml]
+    set:
+      database.cnpg.enabled: true
+      database.cnpg.backup.s3.endpoint: https://s3.fr-par.scw.cloud
+      database.cnpg.backup.s3.bucket: mairie360-backups-prod
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-database-cnpg-egress }
+    asserts:
+      - equal: { path: spec.endpointSelector.matchExpressions, value: [{ key: cnpg.io/cluster, operator: Exists }] }
+      - equal: { path: "spec.egress[0].toEntities", value: [kube-apiserver] }
+      - equal:
+          path: "spec.egress[2].toFQDNs"
+          value: [{ matchName: s3.fr-par.scw.cloud }, { matchPattern: "*.s3.fr-par.scw.cloud" }]

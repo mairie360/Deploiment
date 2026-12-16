@@ -84,3 +84,16 @@ spec:
             secretKeyRef:
               name: (join('-', [$release, 'database-secret']))
               key: CORE_API_PASSWORD
+        # Like the APIs: TLS, server name checked against the instance's CA.
+        - name: PGSSLMODE
+          value: verify-full
+        - name: PGSSLROOTCERT
+          value: /etc/mairie360/database-ca/ca.crt
+      volumeMounts:
+        - { name: database-ca, mountPath: /etc/mairie360/database-ca, readOnly: true }
+  volumes:
+    - name: database-ca
+      secret:
+        secretName: (join('-', [$release, 'database-tls']))
+        items:
+          - { key: ca.crt, path: ca.crt }

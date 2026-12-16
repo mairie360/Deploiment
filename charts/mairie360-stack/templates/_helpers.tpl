@@ -72,6 +72,14 @@ Same rule in charts/Fronts/templates/network-policy.yaml.
 {{- end }}
 
 {{/* Name of the Traefik Middleware carrying the request body limit. */}}
+{{/*
+Name of the Traefik rateLimit Middleware of the WebSocket Ingress
+(ingress.websocket.rateLimit, templates/traefik-middlewares.yaml).
+*/}}
+{{- define "mairie360.websocketRateLimitMiddleware" -}}
+{{- printf "%s-websocket-rate" (include "mairie360.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end }}
+
 {{- define "mairie360.ingressBodySizeMiddleware" -}}
 {{- printf "%s-body-size" (include "mairie360.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end }}
@@ -132,12 +140,21 @@ YAML. Unlike mairie360.ingressAnnotations:
 {{- define "mairie360.websocketIngressAnnotations" -}}
 {{- $ws := .Values.ingress.websocket | default dict -}}
 {{- $timeout := toString (int ($ws.timeoutSeconds | default 3600)) -}}
+{{- $rate := $ws.rateLimit | default dict -}}
+{{- $perMinute := int ($rate.perMinute | default 0) -}}
 {{- $annotations := dict -}}
 {{- if eq (include "mairie360.ingressController" .) "traefik" }}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.entrypoints" "websecure" -}}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.tls" "true" -}}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.priority" "1000" -}}
+{{- if gt $perMinute 0 }}
+{{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.middlewares" (printf "%s-%s@kubernetescrd" .Release.Namespace (include "mairie360.websocketRateLimitMiddleware" .)) -}}
+{{- end }}
 {{- else }}
+{{- if gt $perMinute 0 }}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/limit-rpm" (toString $perMinute) -}}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/limit-burst-multiplier" (toString (int ($rate.burst | default 1))) -}}
+{{- end }}
 {{- $_ := set $annotations "nginx.ingress.kubernetes.io/ssl-redirect" "true" -}}
 {{- $_ := set $annotations "nginx.ingress.kubernetes.io/force-ssl-redirect" "true" -}}
 {{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-read-timeout" $timeout -}}
@@ -175,3 +192,87 @@ there, Helm puts the chart's default back into the globals of the subcharts.
 {{- define "mairie360.frontHost" -}}
 {{- (.config | default dict).host | default (.name | lower | replace "-front" "") -}}
 {{- end }}
+
+{{/*
+Egress rule of a CiliumNetworkPolicy opening names (toFQDNs): the pods' DNS
+goes through Cilium's DNS proxy, which learns the addresses of the names
+allowed. Any name may be resolved. Shared with the subcharts (named
+templates are global to a release).
+*/}}
+{{- define "mairie360.egressDnsRule" -}}
+- toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s-app: kube-dns
+  toPorts:
+    - ports:
+        - port: "53"
+          protocol: ANY
+      rules:
+        dns:
+          - matchPattern: "*"
+{{- end -}}
+
+{{/*
+TLS to Postgres (global.database.tls). The database chart issues the server
+certificate (<release>-database-tls, internal CA of the namespace); every
+client mounts only its ca.crt and verifies the server name (verify-full).
+Shared with the subcharts: call them with the subchart's context.
+*/}}
+{{- define "mairie360.dbTls" -}}
+{{- if (((.Values.global).database).tls).enabled }}true{{ end -}}
+{{- end -}}
+
+{{- define "mairie360.dbTlsSecret" -}}
+{{- printf "%s-database-tls" .Release.Name -}}
+{{- end -}}
+
+{{- define "mairie360.dbTlsCaPath" -}}
+/etc/mairie360/database-ca/ca.crt
+{{- end -}}
+
+{{/* libpq and sqlx read both variables. */}}
+{{- define "mairie360.dbTlsEnv" -}}
+{{- if include "mairie360.dbTls" . }}
+- name: PGSSLMODE
+  value: verify-full
+- name: PGSSLROOTCERT
+  value: {{ include "mairie360.dbTlsCaPath" . | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* JDBC / lib/pq URL parameters, empty without TLS. */}}
+{{- define "mairie360.dbTlsUrlParams" -}}
+{{- if include "mairie360.dbTls" . -}}
+sslmode=verify-full&sslrootcert={{ include "mairie360.dbTlsCaPath" . }}
+{{- end -}}
+{{- end -}}
+
+{{/* The CA only: the server key of the same Secret never reaches a client. */}}
+{{- define "mairie360.dbTlsVolume" -}}
+{{- if include "mairie360.dbTls" . }}
+- name: database-ca
+  secret:
+    secretName: {{ include "mairie360.dbTlsSecret" . }}
+    items:
+      - { key: ca.crt, path: ca.crt }
+{{- end }}
+{{- end -}}
+
+{{- define "mairie360.dbTlsVolumeMount" -}}
+{{- if include "mairie360.dbTls" . }}
+- name: database-ca
+  mountPath: /etc/mairie360/database-ca
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{/*
+Maintenance roles (global.database.maintenanceRoles): the Postgres exporter
+and the retention CronJob log in as metrics_exporter / retention_job instead
+of the superuser. Needs a Database release that creates them and their
+passwords sealed (scripts/seal-secrets.sh).
+*/}}
+{{- define "mairie360.maintenanceRoles" -}}
+{{- if ((.Values.global).database).maintenanceRoles }}true{{ end -}}
+{{- end -}}

@@ -26,3 +26,4 @@ spec:
   buffering:
     maxRequestBodyBytes: {{ mul (int .Values.ingress.maxBodySizeMiB) 1048576 }}
 {{- end }}
+
