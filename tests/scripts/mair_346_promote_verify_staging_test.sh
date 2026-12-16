@@ -12,6 +12,8 @@
 #   - resolve refuses anything but staging's head for prod;
 #   - no other workflow can land on that runner label, and actionlint knows it.
 set -uo pipefail
+# No pause between the tries of the Redis probe of step 6 (MAIR-1360).
+export VERIFY_RETRY_DELAY=0
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 python3 - "$ROOT" <<'PY'

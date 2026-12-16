@@ -6,6 +6,8 @@
 # $SIGNERS and the Deployment of each signer, which has JWT_PUBLIC_KEY unless
 # it is listed in $NO_PUBKEY. core-api is deployed when it is in $SIGNERS.
 set -uo pipefail
+# No pause between the tries of the Redis probe of step 6 (MAIR-1360).
+export VERIFY_RETRY_DELAY=0
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

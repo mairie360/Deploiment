@@ -65,6 +65,7 @@ spec:
     parameters:
       max_connections: {{ .Values.postgresql.maxConnections | quote }}
       shared_buffers: {{ .Values.postgresql.sharedBuffers | quote }}
+      work_mem: {{ .Values.postgresql.workMem | quote }}
   storage:
     size: {{ .Values.cnpg.storage.size | quote }}
     {{- with .Values.cnpg.storage.storageClass }}

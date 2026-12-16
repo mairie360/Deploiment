@@ -3,14 +3,24 @@ name: Image updater auto-merge
 # argocd-image-updater bumps dev's image tags through pull requests on main
 # (MAIR-444, write-back `git` + `pullRequest`, ansible roles/k8s_argocd). Its
 # head branches are always named image-updater-<target>-<sha256>. This job
-# turns on GitHub auto-merge for those PRs only, and only while they touch
-# nothing but a dev instance's values.yaml: the PR then squash-merges by
-# itself once the required checks of the main ruleset pass (Lint & Template
-# Validation, Chart on Kind + Cilium), and Argo CD syncs dev from main.
-# Anything else on such a branch is left for a human to review.
+# turns on GitHub auto-merge for those PRs only when all of these hold:
+#   - the PR comes from this repository and is opened by the image-updater
+#     account, the repository variable IMAGE_UPDATER_LOGIN (ansible's
+#     deploiment_git_user); no variable = no auto-merge at all;
+#   - it touches nothing but a dev instance's values.yaml, and inside it
+#     nothing but `<service>.image.tag` (and a ghcr.io/mairie360
+#     `<service>.image.repository`), checked on the parsed YAML by
+#     scripts/check-image-tag-only.py.
+# The PR then squash-merges by itself once the required checks of the main
+# ruleset pass, and Argo CD syncs dev from main. Anything else is left for a
+# human to review.
+#
+# pull_request_target: the workflow and the checker come from main, never from
+# the pull request, so a PR cannot rewrite the rules it is checked against.
+# The PR's commits are only read by git (diff, show), never executed.
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, synchronize]
     branches: [main]
 
@@ -21,24 +31,42 @@ permissions:
 jobs:
   automerge:
     name: Enable auto-merge
-    if: startsWith(github.head_ref, 'image-updater-') && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      startsWith(github.head_ref, 'image-updater-')
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && vars.IMAGE_UPDATER_LOGIN != ''
+      && github.event.pull_request.user.login == vars.IMAGE_UPDATER_LOGIN
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout main (the checker), with the PR's commits as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Only dev image tags change
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          files=$(gh pr diff "$PR" -R "$GITHUB_REPOSITORY" --name-only)
-          echo "$files"
-          if echo "$files" | grep -vqE '^clusters/[^/]+/instances/dev/values\.yaml$'; then
-            echo "::error::This image-updater PR touches more than a dev values.yaml: review it by hand."
-            exit 1
-          fi
+          git fetch --no-tags origin "$HEAD_SHA"
+          ./scripts/check-image-tag-only.py "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" "$HEAD_SHA" \
+            '^clusters/[^/]+/instances/dev/values\.yaml$'
 
       - name: Squash-merge once the checks pass
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --auto --squash
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # --match-head-commit: a commit pushed after the check is never merged unchecked.
+        run: gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
+
+      - name: Turn auto-merge off when a check fails
+        # Auto-merge enabled on an earlier commit would otherwise stay on.
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --disable-auto || true

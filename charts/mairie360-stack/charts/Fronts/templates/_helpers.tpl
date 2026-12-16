@@ -34,10 +34,12 @@ app.kubernetes.io/component: frontend
 
 {{/*
 Variables injectées dans TOUS les fronts :
- - COOKIE_DOMAIN (MAIR-747), `.<global.domain>`: the session cookie shared by the
-   fronts; lib-components answers 503 on resume, refresh and logout without it
-   (NODE_ENV=production). Derived here so that no front can miss it: the instance
-   values must not declare it,
+ - COOKIE_DOMAIN (MAIR-747), `.<global.domain>`: no longer the scope of the session
+   cookies, which are host-only since MAIR-1287 (`__Host-accessToken`,
+   `__Secure-refreshToken`; Login hands the session to the single front with a
+   one-time code). It scopes the display preferences shared by the fronts and lets
+   them expire the former shared session cookies. Derived here so that no front can
+   miss it: the instance values must not declare it,
  - l'URL publique de chaque front (pour les liens inter-modules),
  - l'URL interne de chaque BFF (les fronts appellent les BFFs dans le cluster).
 */}}
@@ -64,6 +66,13 @@ Variables injectées dans TOUS les fronts :
        not injected while empty, so a front hides the block instead of a sample name. */}}
 {{- with ((($g.legal | default dict).mairie | default dict).name | default "" | trim) }}
 - name: COMMUNE_NAME
+  value: {{ . | quote }}
+{{- end }}
+{{- /* The fronts verify the session cookie's signature before trusting it (the guard of the
+       single front answers 503 without a usable key, and reads the shell's role from the
+       verified claims only): same public key as the APIs and BFFs, never a private one. */}}
+{{- with ((($g.jwt | default dict).publicKey) | default "" | trim) }}
+- name: JWT_PUBLIC_KEY
   value: {{ . | quote }}
 {{- end }}
 {{- $bffs := include "mairie360.declared" (((($g.bffs) | default dict).instances) | default dict) | fromJson }}

@@ -50,8 +50,8 @@ strategy:
 # DB_POOL_IDLE_TIMEOUT_SECS. These are the lib's defaults; each environment
 # sets its own (`APIs.dbPool`), one API may override a key
 # (`instances.<name>.dbPool`). minConnections stay open even after a pause.
-# Keep sum(replicas x maxConnections) of all APIs well below
-# database.postgresql.maxConnections (200).
+# Keep sum(replicas x maxConnections) of all APIs about 10 below
+# database.postgresql.maxConnections, set per environment.
 dbPool:
   minConnections: 1
   maxConnections: 10
@@ -70,6 +70,11 @@ rateLimit:
   burst: 50
   perInstance:
     elearning-api: { perSecond: 50, burst: 100 }
+
+# Refuse session tokens without a `sid` claim (JWT_REQUIRE_SESSION, API_lib): such a
+# token cannot be revoked. Off by default so that test stacks keep their hand-forged
+# tokens; staging and prod turn it on.
+requireSession: false
 
 # Environment variables shared by every API (on top of the ones the chart
 # injects: DB_*, DB_POOL_*, REDIS_*, JWT_PUBLIC_KEY).

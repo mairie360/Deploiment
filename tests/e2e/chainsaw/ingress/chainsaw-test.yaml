@@ -4,7 +4,8 @@
 #    through a solver Ingress of class traefik (the ClusterIssuer says nginx:
 #    the chart's annotation overrides it) with pathType Exact, which the
 #    web entrypoint's HTTPS redirect must not swallow;
-#  - plain HTTP is redirected to HTTPS, and HTTPS serves that certificate;
+#  - plain HTTP is redirected to HTTPS, and HTTPS serves that certificate
+#    with HSTS (MAIR-1299);
 #  - a request body above ingress.maxBodySizeMiB (50 MiB) gets 413;
 #  - a client-sent X-Forwarded-For is not trusted: the front sees the
 #    client's real address (MAIR-226).
@@ -105,6 +106,15 @@ spec:
 
                 expect "HTTPS reaches the front" 200 \
                   "$(curl -sk -o /dev/null -w "%{http_code}" "https://$HOST/")"
+
+                # MAIR-1299: HSTS on every HTTPS answer (websecure entrypoint
+                # Middleware), never on the plain-HTTP redirect. Double quotes
+                # only: this runs inside the single-quoted sh -c.
+                expect "HTTPS answers carry HSTS (2 years, subdomains)" \
+                  "strict-transport-security: max-age=63072000; includesubdomains" \
+                  "$(curl -sk -o /dev/null -D - "https://$HOST/" | tr -d "\r" | tr "A-Z" "a-z" | grep "^strict-transport-security:")"
+                expect "the HTTP redirect carries no HSTS" "none" \
+                  "$(curl -s -o /dev/null -D - "http://$HOST/" | tr -d "\r" | grep -i "^strict-transport-security:" || echo none)"
 
                 expect "a 1 MiB body goes through" 200 \
                   "$(head -c 1048576 /dev/zero | curl -sk -o /dev/null -w "%{http_code}" -X POST --data-binary @- "https://$HOST/")"

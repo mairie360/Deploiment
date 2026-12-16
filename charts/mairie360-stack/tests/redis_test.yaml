@@ -145,7 +145,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["entrypoint.sh"]
-          pattern: 'user message-api on [^"]* resetchannels &message-api:\* -@all [^"]*\+expire \+publish \+subscribe"'
+          pattern: 'user message-api on [^"]* resetchannels &message-api:\* -@all [^"]*\+expire \+incr \+ttl \+publish \+subscribe"'
       - notMatchRegex:
           path: data["entrypoint.sh"]
           pattern: 'user (core|project|calendar|elearning)-api on [^"]*(&|\+publish|\+subscribe)'
