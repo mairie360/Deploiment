@@ -78,6 +78,15 @@ class RefsTest(unittest.TestCase):
         self.assertIsNone(sync.git_ref("latest"))
         self.assertIsNone(sync.git_ref(None))
 
+    def test_git_ref_of_a_semver_prerelease_reads_the_image_revision(self):
+        # MAIR-1272: X.Y.Z-dev.N / X.Y.Z-rc.N carry no sha, the image's revision label does.
+        labels = {("core-api", "3.1.0-rc.4"): "a" * 40}
+        revision = lambda image, tag: labels.get((image, tag))
+        self.assertEqual(sync.git_ref("3.1.0-rc.4", "core-api", revision), "a" * 40)
+        self.assertIsNone(sync.git_ref("3.1.0-dev.5", "core-api", revision))
+        self.assertIsNone(sync.git_ref("3.1.0-rc.4"))
+        self.assertEqual(sync.git_ref("3.1.0", "core-api", revision), "v3.1.0")
+
     def test_keys_of_dedupes_and_sorts_numerically(self):
         messages = ["feat: MAIR-1233 Merge (#5)", "fix: MAIR-99 and MAIR-1233", "chore(deps): bump", None]
         self.assertEqual(sync.keys_of(messages), ["MAIR-99", "MAIR-1233"])
@@ -100,6 +109,16 @@ class CollectTest(unittest.TestCase):
         moves, skipped = sync.collect("prod", "old", "new", github, reader(self.files("3.0.0", "3.1.0")))
         self.assertEqual(skipped, [])
         self.assertEqual([(m["repo"], m["keys"]) for m in moves], [("Core_API", ["MAIR-10", "MAIR-11"])])
+
+    def test_prerelease_tags_compare_the_commits_of_their_images(self):
+        old, new = "1" * 40, "2" * 40
+        labels = {("core-api", "3.1.0-rc.4"): old, ("core-api", "3.1.0-rc.6"): new}
+        github = FakeGitHub({("Core_API", old, new): ("ahead", ["fix: MAIR-12 z"], False)})
+        moves, skipped = sync.collect("prod", "old", "new", github,
+                                      reader(self.files("3.1.0-rc.4", "3.1.0-rc.6")),
+                                      revision=lambda image, tag: labels.get((image, tag)))
+        self.assertEqual(skipped, [])
+        self.assertEqual([(m["repo"], m["keys"]) for m in moves], [("Core_API", ["MAIR-12"])])
 
     def test_database_and_liquibase_are_one_compare(self):
         github = FakeGitHub({("Database", "v4.0.0", "v4.1.0"): ("ahead", ["feat: MAIR-5 z"], False)})
