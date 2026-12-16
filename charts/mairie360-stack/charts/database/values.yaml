@@ -60,6 +60,14 @@ resources:
   requests: { memory: "128Mi", cpu: "100m" }
   limits:   { memory: "512Mi", cpu: "1000m" }
 
+# Sidecar reloading Postgres when cert-manager renews its certificate
+# (global.database.tls).
+tlsReload:
+  intervalSeconds: 300
+  resources:
+    requests: { memory: "8Mi", cpu: "5m" }
+    limits:   { memory: "32Mi", cpu: "50m" }
+
 # L'image postgres exige que le répertoire de données appartienne à l'UID
 # 999. Sur la plupart des StorageClass (local-path inclus), fsGroup ne
 # suffit pas : un initContainer root fait le chown. À désactiver si le
