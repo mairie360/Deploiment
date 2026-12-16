@@ -3,7 +3,7 @@ suite: Postgres pool of the APIs, dev (MAIR-565)
 # DB_POOL_MAX_CONNECTIONS and DB_POOL_IDLE_TIMEOUT_SECS; each environment sets
 # its own pool so the minimum stays open even after a pause.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 templates: [charts/APIs/templates/deployment.yaml]
 tests:
   - it: every API gets the dev pool

@@ -59,7 +59,7 @@ chmod +x "$WORK/bin/kubectl" "$WORK/bin/kubeseal"
 
 # Run seal-secrets.sh against the fake cluster; stdout+stderr in $WORK/out.
 run() {
-  (cd "$WORK/root" && PATH="$WORK/bin:$PATH" FAKE_CLUSTER="$WORK/cluster" \
+  (cd "$WORK/root" && PATH="$WORK/bin:$PATH" FAKE_CLUSTER="$WORK/cluster" SIGNING_APIS=auth-api \
     ADMIN_EMAIL=admin@example.org ADMIN_PASSWORD='$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA' \
     RESTIC_PASSWORD=restic ./scripts/seal-secrets.sh ctx org env "$@") > "$WORK/out" 2>&1
 }
@@ -135,10 +135,16 @@ if grep -qF -- "$(printf '%s\n' "$pub2" | sed -n 2p)" "$WORK/out" && grep -q 'Co
 else
   fail "rollout steps or new public key missing: $(cat "$WORK/out")"
 fi
-if grep -qE 'kubectl --context [^ ]+ -n [^ ]+ rollout restart deploy/[^ ]*-core-api' "$WORK/out"; then
-  ok "the core-api restart names the kube context (a wrong current context would restart nothing)"
+if grep -qE 'kubectl --context [^ ]+ -n [^ ]+ rollout restart deploy/[^ ]*-auth-api' "$WORK/out"; then
+  ok "the auth-api restart names the kube context (a wrong current context would restart nothing)"
 else
-  fail "the core-api restart hint has no --context: $(grep -h "restart" "$WORK/out" | head -3)"
+  fail "the auth-api restart hint has no --context: $(grep -h "restart" "$WORK/out" | head -3)"
+fi
+# MAIR-1423: core-api is retired everywhere, the hint must not restart it.
+if grep -q 'rollout restart deploy/[^ ]*-core-api' "$WORK/out"; then
+  fail "the rotation hint still restarts the retired core-api"
+else
+  ok "the rotation hint no longer restarts core-api"
 fi
 if grep -q 'PRIVATE KEY' "$WORK/out"; then fail "the private key leaks to the output"; else ok "the private key is never printed"; fi
 # Back to the key the cluster holds for the next checks.

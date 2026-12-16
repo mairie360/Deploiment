@@ -16,6 +16,7 @@
       "additionalProperties": false,
       "properties": {
         "apis": {},
+        "auth": {},
         "bffs": {},
         "compliance": {},
         "database": {},
@@ -40,13 +41,21 @@
         },
         "observability": {},
         "secrets": {},
-        "trustedProxyCIDRs": {}
+        "trustedProxyCIDRs": {},
+        "unsealedInstances": {}
       }
     },
     "image": {},
     "ingress": {
       "type": "object",
       "properties": {
+        "redirects": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+          }
+        },
         "websocket": {
           "type": "object",
           "additionalProperties": false,

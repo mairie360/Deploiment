@@ -1,0 +1,426 @@
+# Fixture of the unit tests: the dev instance's values while the merged
+# platform ran next to the old services (before dev's cut-over). The suites
+# that test the chart's behaviour for the old APIs, BFFs and fronts read it,
+# so that behaviour stays covered until the last environment is cut over;
+# then this fixture and those suites go away. Never deployed, never read by
+# Argo CD; image tags are frozen here, not followed.
+# ============================================================================
+# mairie360 / dev
+#
+# Une machine = un cluster k3s = un namespace mairie360-<env>.
+# Déployé par l'ApplicationSet 'instances' de l'Argo CD du groupe mairie360,
+# vers le cluster enregistré sous le nom 'dev'.
+#
+# Ce fichier ne contient QUE ce qui change d'un déploiement à l'autre.
+# Les défauts sont dans charts/mairie360-stack/values.yaml.
+# Every image tag (APIs, BFFs, fronts, database, liquibase) is moved forward
+# by argocd-image-updater (newest dev-<sha>) through a `chore(deps)` PR on
+# main that edits this file, auto-merged once CI passes (MAIR-444).
+# The pinned dev-<sha> tags below are only a starting point, but they must
+# exist so a fresh instance starts without it (MAIR-172): never *-latest (no
+# longer pushed) nor the mobile `dev` tag (not pushed by every repo yet).
+# scripts/check-image-tags.sh enforces both in CI.
+# ============================================================================
+
+global:
+  # Legal pages (MAIR-292): identity of the mairie to complete; retention and
+  # subprocessors repeat compliance/mairie360/ (scripts/check-compliance.py).
+  legal:
+    mairie: { name: "", address: "", email: "" }
+    publicationDirector: ""
+    dpo: { name: "", email: "" }
+    host: { name: "", address: "" }
+    retention:
+      technical_logs: "1 year"
+      archived_accounts_anonymization: "1 year"
+      sessions: "6 months"
+      connection_logs: "1 year"
+      access_logs: "3 years"
+      users_audit_log: "10 years"
+    serviceLevels: { rpo: "6 hours", rto: "2 hours" }
+    subprocessors:
+      - { name: Scaleway, location: "France (fr-par)", purpose: "hébergement des sauvegardes chiffrées de la base et des pièces jointes des formations (stockage objet)" }
+      - { name: Scaleway Cockpit, location: "France (fr-par)", purpose: "traces techniques des APIs lorsque l'observabilité est activée (sans contenu des requêtes)" }
+      - { name: Resend, location: "European Union (eu-west-1)", purpose: "envoi des e-mails de la plateforme (réinitialisation du mot de passe, invitation)" }
+  domain: "dev.mairie360-eip.fr"
+  # Session tokens signed by core-api alone (MAIR-680, audit A1). TODO
+  # (after scripts/seal-secrets.sh, or ansible playbooks/secrets.yml, sealed
+  # <release>-jwt-signing-secret on this machine): paste the PUBLIC KEY block
+  # it printed as publicKey, then turn signing on once every API and BFF image
+  # of dev verifies EdDSA. Required since JWT_SECRET was removed: the chart
+  # refuses to render without it.
+  jwt:
+    publicKey: |
+      -----BEGIN PUBLIC KEY-----
+      MCowBQYDK2VwAyEACIJhCfqjMY6nw8yMQ6jHzqbjFq78hmaNdE3WIT7tQx0=
+      -----END PUBLIC KEY-----
+    signing:
+      enabled: true
+  imagePullSecret: "ghcr-secret"
+  # Ingress controller of this machine: "nginx" or "traefik" (MAIR-260).
+  # Must match the Argo CD cluster label mairie360.fr/ingress set by ansible
+  # (`ingress_controller`); switch procedure in
+  # docs/adr/0001-replace-ingress-nginx.md. The IngressClass, annotations
+  # and NetworkPolicy namespace follow from it.
+  ingressController: "traefik"
+  networkPolicy:
+    enabled: true
+    # Passer à true une fois les destinations externes connues et déclarées
+    # dans egressAllowCIDRs.
+    egressDefaultDeny: false
+    # HTTP details (method, path, status) in Hubble on fronts -> bffs -> apis.
+    # Requires the Cilium CNI installed by the Ansible role k8s_node.
+    ciliumL7Visibility: true
+  # MAIR-620: OpenTelemetry Collector -> the instance's Cockpit data sources
+  # (created by mairie360/Infra, orgs/mairie360). COCKPIT_TOKEN is sealed by
+  # ansible from the vault (/mairie360/dev/cockpit-token, issued by Infra's
+  # scripts/issue-cockpit-tokens.sh).
+  # Needs the endpoints below: the chart refuses an enabled collector without them.
+  observability:
+    enabled: true
+    apis: ["core-api", "auth-api", "mairie360-api"]
+
+  # The services of the merged platform run
+  # next to the old ones until the single front covers every section; the
+  # cut-over then removes the old ones. Their Services and in-cluster URLs:
+  apis:
+    instances:
+      auth-api:      { port: 3007 }
+      mairie360-api: { port: 3008 }
+  bffs:
+    instances:
+      # The single BFF reads no Redis: no ACL account, no REDIS_* variables.
+      mairie360-bff: { port: 4009, redis: false }
+  # Added after this instance was sealed: the Postgres role and Redis account
+  # passwords of these two are optional until scripts/seal-secrets.sh runs
+  # again on the Argo CD machine (then empty this list).
+  unsealedInstances: ["auth-api", "mairie360-api"]
+
+# Secrets fournis par SealedSecret (secrets.yaml, généré par
+# scripts/seal-secrets.sh mairie360 dev). Jamais de valeur en clair ici.
+secrets:
+  create: false
+
+ingress:
+  enabled: true
+  clusterIssuer: "letsencrypt-prod"
+  # The messaging WebSocket of the single front (app.<domain>/ws ->
+  # mairie360-bff /ws -> mairie360-api /api/v1/chats/ws). No SSE there.
+  websocket:
+    paths:
+      mairie360-front: ["/ws"]
+  # 50 MiB body limit and HTTPS redirect: chart defaults (ingress.maxBodySizeMiB).
+
+# Memory sizing (dev, 4 GB machine, no headroom). Every value below is set from
+# the working set measured on the running instance (crictl stats, 2026-09-28):
+# fronts 40-55 MiB, BFFs 26-50 MiB, APIs ~5 MiB, Postgres 40 MiB, Redis 6 MiB.
+# Requests are about the idle usage, limits leave 3-4x for startup and peaks.
+# The chart defaults (256-512 MiB limits) stay as is for staging and prod.
+database:
+  image:
+    tag: "dev-6ddd903"
+  secret:
+    create: false
+  persistence:
+    size: "5Gi"
+    storageClass: "local-path"
+  resources:
+    requests: { memory: "96Mi", cpu: "100m" }
+    limits:   { memory: "384Mi", cpu: "1000m" }
+
+redis:
+  secret:
+    create: false
+  resources:
+    requests: { memory: "32Mi", cpu: "50m" }
+    limits:   { memory: "192Mi", cpu: "500m" }
+
+liquibase:
+  image:
+    tag: "dev-6ddd903"
+  db:
+    name: "mairie_db_dev"
+
+# Off-machine encrypted Postgres backups (MAIR-119/MAIR-231,
+# charts/backup/README.md). Needs the bucket below to exist and
+# <release>-backup-secret sealed (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+# exported when running scripts/seal-secrets.sh) before the first sync after
+# this change — until then the CronJob's pod sits in
+# CreateContainerConfigError, same as any new Secret (see the root
+# CLAUDE.md Gotchas). Schedule and retention are applied by Argo CD on the
+# next sync.
+backup:
+  enabled: true
+  schedule: "0 */6 * * *"
+  retention:
+    keepHourly: 8
+    keepDaily: 7
+    keepWeekly: 4
+    keepMonthly: 6
+  s3:
+    endpoint: "https://s3.fr-par.scw.cloud"
+    # Versioned, COMPLIANCE-locked 30 days, created by mairie360/Infra (MAIR-618).
+    bucket: "mairie360-backups-dev"
+    region: "fr-par"
+
+# MAIR-620: push URLs of this instance's Cockpit data sources, from
+#   scripts/tf.sh orgs/mairie360 output -json instances | jq '.dev.cockpit_endpoints'
+# in mairie360/Infra. Not secret.
+# tests/scripts/mair_620_cockpit_endpoints_test.sh refuses anything but a
+# Cockpit data source URL.
+observability:
+  cockpit:
+    metricsEndpoint: "https://16cb3a89-241f-4ff2-b039-0bd5def28da2.metrics.cockpit.fr-par.scw.cloud/otlp/v1/metrics"
+    tracesEndpoint: "https://b5c3564a-5e39-4aad-afda-aa88489980be.traces.cockpit.fr-par.scw.cloud/otlp/v1/traces"
+
+APIs:
+  resources:
+    requests: { memory: "24Mi", cpu: "50m" }
+    limits:   { memory: "192Mi", cpu: "500m" }
+  # MAIR-565: light traffic; one connection stays open so the first request
+  # after a pause does not reconnect.
+  dbPool:
+    minConnections: 1
+    maxConnections: 5
+    idleTimeoutSecs: 300
+  instances:
+    core-api:
+      enabled: true
+      image: { repository: ghcr.io/mairie360/core-api, tag: "dev-cadb518" }
+      env:
+        - name: PUBLIC_URL
+          value: "https://login.dev.mairie360-eip.fr"
+        # Link of the stolen-session alert e-mail to the administrators: the
+        # agent's sign-in journal in the administration front.
+        - name: ADMIN_PUBLIC_URL
+          value: "https://admin.dev.mairie360-eip.fr"
+        # Transactional e-mails (password reset) are Resend templates sent
+        # through the Resend API since MAIR-522 (API_lib `ResendMailer`), from
+        # no-reply@<EMAIL_DOMAIN>: core-api refuses to start without
+        # RESEND_API_KEY, EMAIL_DOMAIN and PUBLIC_URL. The API key is the one
+        # sealed as SMTP_PASSWORD in <release>-app-secrets
+        # (scripts/seal-secrets.sh, RESEND_API_KEY). EMAIL_DOMAIN must be
+        # verified in the Resend dashboard.
+        - name: RESEND_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: "{{ .Release.Name }}-app-secrets"
+              key: SMTP_PASSWORD
+        - name: EMAIL_DOMAIN
+          value: "mairie360-eip.fr"
+        - name: EMAIL_SENDER_NAME
+          value: "Mairie360 (dev)"
+    project-api:
+      enabled: true
+      image: { repository: ghcr.io/mairie360/project-api, tag: "dev-dee314a" }
+    calendar-api:
+      enabled: true
+      image: { repository: ghcr.io/mairie360/calendar-api, tag: "dev-49ebaf5" }
+    message-api:
+      enabled: true
+      image: { repository: ghcr.io/mairie360/message-api, tag: "dev-e198ff1" }
+    # The authentication API (sign-in, second factor, passkeys,
+    # session refresh and logout, /internal/v1 for mairie360-api). It signs the
+    # session tokens with the same key as core-api (global.jwt.signing.instances)
+    # and shares its TOTP key, WebAuthn relying party, INTERNAL_API_TOKEN and
+    # Redis prefix with mairie360-api (global.auth). Reached by the login front,
+    # the single BFF (refresh, logout) and mairie360-api only.
+    auth-api:
+      enabled: true
+      image: { repository: ghcr.io/mairie360/auth-api, tag: "dev-6685ec5" }
+      allowFrom: ["login-front", "mairie360-bff", "mairie360-api"]
+      env:
+        - name: PUBLIC_URL
+          value: "https://login.dev.mairie360-eip.fr"
+        - name: ADMIN_PUBLIC_URL
+          value: "https://admin.dev.mairie360-eip.fr"
+        - name: RESEND_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: "{{ .Release.Name }}-app-secrets"
+              key: SMTP_PASSWORD
+        - name: EMAIL_DOMAIN
+          value: "mairie360-eip.fr"
+        - name: EMAIL_SENDER_NAME
+          value: "Mairie360 (dev)"
+    # The single business API (the modules of core, project,
+    # calendar, message and elearning). Reached by the single BFF only.
+    mairie360-api:
+      enabled: true
+      image: { repository: ghcr.io/mairie360/mairie360-api, tag: "dev-b51a473" }
+      allowFrom: ["mairie360-bff"]
+      # Five APIs in one process: the working set of the old ones added up.
+      resources:
+        requests: { memory: "48Mi", cpu: "50m" }
+        limits:   { memory: "384Mi", cpu: "1000m" }
+      env:
+        - name: PUBLIC_URL
+          value: "https://login.dev.mairie360-eip.fr"
+        - name: ADMIN_PUBLIC_URL
+          value: "https://admin.dev.mairie360-eip.fr"
+        - name: RESEND_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: "{{ .Release.Name }}-app-secrets"
+              key: SMTP_PASSWORD
+        - name: EMAIL_DOMAIN
+          value: "mairie360-eip.fr"
+        - name: EMAIL_SENDER_NAME
+          value: "Mairie360 (dev)"
+        # Attachments of the e-learning module: same bucket and key pair as
+        # elearning-api (the API only signs URLs).
+        - name: S3_BUCKET
+          value: "mairie360-elearning-dev"
+        - name: S3_REGION
+          value: "fr-par"
+        - name: S3_ENDPOINT
+          value: "https://s3.fr-par.scw.cloud"
+        - name: S3_PRESIGN_TTL_SECS
+          value: "900"
+        - name: S3_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: "{{ .Release.Name }}-app-secrets"
+              key: S3_ACCESS_KEY
+        - name: S3_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: "{{ .Release.Name }}-app-secrets"
+              key: S3_SECRET_KEY
+    elearning-api:
+      enabled: true
+      image: { repository: ghcr.io/mairie360/elearning-api, tag: "dev-7962af7" }
+      env:
+        # Course attachments are stored in Scaleway Object Storage (S3 API)
+        # and served through presigned URLs. The access key pair lives in
+        # <release>-app-secrets (scripts/seal-secrets.sh, S3_ACCESS_KEY /
+        # S3_SECRET_KEY). Not optional: elearning-api panics without it, so a
+        # missing key shows up as CreateContainerConfigError instead of a
+        # CrashLoop.
+        - name: S3_BUCKET
+          value: "mairie360-elearning-dev"
+        - name: S3_REGION
+          value: "fr-par"
+        - name: S3_ENDPOINT
+          value: "https://s3.fr-par.scw.cloud"
+        - name: S3_PRESIGN_TTL_SECS
+          value: "900"
+        - name: S3_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: "{{ .Release.Name }}-app-secrets"
+              key: S3_ACCESS_KEY
+        - name: S3_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: "{{ .Release.Name }}-app-secrets"
+              key: S3_SECRET_KEY
+
+BFFs:
+  resources:
+    requests: { memory: "48Mi", cpu: "20m" }
+    limits:   { memory: "192Mi", cpu: "500m" }
+  instances:
+    user-bff:
+      enabled: true
+      port: 4000
+      image: { repository: ghcr.io/mairie360/bff-user, tag: "dev-8922b93" }
+      env:
+        - name: COOKIE_DOMAIN
+          value: ".dev.mairie360-eip.fr"
+    project-bff:
+      enabled: true
+      port: 4001
+      image: { repository: ghcr.io/mairie360/bff-project, tag: "dev-d57405c" }
+    calendar-bff:
+      enabled: true
+      port: 4002
+      image: { repository: ghcr.io/mairie360/bff-calendar, tag: "dev-9408579" }
+      env:
+        - name: CALENDAR_API_BASE_PATH
+          value: "http://{{ .Release.Name }}-calendar-api:3002"
+    message-bff:
+      enabled: true
+      port: 4003
+      image: { repository: ghcr.io/mairie360/bff-message, tag: "dev-c60ef95" }
+      env:
+        - name: MESSAGE_API_BASE_PATH
+          value: "http://{{ .Release.Name }}-message-api:3003"
+    dashboard-bff:
+      enabled: true
+      port: 4004
+      image: { repository: ghcr.io/mairie360/bff-dashboard, tag: "dev-5e50903" }
+    settings-bff:
+      enabled: true
+      port: 4005
+      image: { repository: ghcr.io/mairie360/bff-settings, tag: "dev-e316949" }
+    elearning-bff:
+      enabled: true
+      port: 4006
+      image: { repository: ghcr.io/mairie360/bff-elearning, tag: "dev-3881b3c" }
+    # The single BFF (Rust, uid 10001). It still reads one URL per
+    # former API, all pointed at mairie360-api, plus AUTH_API_URL (refresh,
+    # logout). Reached by the single front only.
+    mairie360-bff:
+      enabled: true
+      port: 4009
+      image: { repository: ghcr.io/mairie360/bff-mairie360, tag: "dev-8abf149" }
+      allowFrom: ["mairie360-front"]
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      apiUrls:
+        CORE_API_URL: mairie360-api
+        PROJECT_API_URL: mairie360-api
+        CALENDAR_API_URL: mairie360-api
+        MESSAGE_API_URL: mairie360-api
+        ELEARNING_API_URL: mairie360-api
+
+Fronts:
+  resources:
+    requests: { memory: "48Mi", cpu: "50m" }
+    limits:   { memory: "192Mi", cpu: "500m" }
+  instances:
+    login-front:
+      enabled: true
+      port: 5000
+      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-6ee42b2" }
+    project-front:
+      enabled: true
+      port: 5001
+      image: { repository: ghcr.io/mairie360/projects-front, tag: "dev-7db9d4e" }
+    calendar-front:
+      enabled: true
+      port: 5002
+      image: { repository: ghcr.io/mairie360/calendar-front, tag: "dev-1b671f8" }
+    message-front:
+      enabled: true
+      port: 5003
+      image: { repository: ghcr.io/mairie360/message-front, tag: "dev-3f4156f" }
+    dashboard-front:
+      enabled: true
+      port: 5004
+      image: { repository: ghcr.io/mairie360/dashboard-front, tag: "dev-25a4161" }
+    settings-front:
+      enabled: true
+      port: 5005
+      image: { repository: ghcr.io/mairie360/settings-front, tag: "dev-d51806c" }
+    elearning-front:
+      enabled: true
+      port: 5006
+      image: { repository: ghcr.io/mairie360/elearning-front, tag: "dev-71621e0" }
+    admin-front:
+      enabled: true
+      port: 5007
+      image: { repository: ghcr.io/mairie360/administrator-front, tag: "dev-aec5f10" }
+    # The single front, on app.<domain> (MAIRIE360_FRONT_URL), next
+    # to the old ones until it covers every section. It reads
+    # MAIRIE360_BFF_URL, LOGIN_FRONT_URL and COOKIE_DOMAIN, all derived.
+    mairie360-front:
+      enabled: true
+      port: 5008
+      host: app
+      image: { repository: ghcr.io/mairie360/mairie360-front, tag: "dev-2fd0c70" }

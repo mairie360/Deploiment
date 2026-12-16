@@ -162,8 +162,9 @@ first fails the sync on a machine without Traefik's Middleware CRD.
 Once every instance of every group runs Traefik (no cluster secret left
 without `mairie360.fr/ingress=traefik`):
 
-1. Delete `bootstrap/appsets/ingress-nginx-appset.yaml` (separate PR). The
-   platform app prunes the AppSet; it selects no machine anymore, so nothing
+1. **Done (MAIR-1465).** Delete `bootstrap/appsets/ingress-nginx-appset.yaml`
+   (separate PR). The platform app does not prune (MAIR-710): delete the
+   AppSet by hand once its file is gone; it selects no machine anymore, so nothing
    else is removed. Its wrapper chart `bootstrap/addons/ingress-nginx`
    (MAIR-346) goes in the same PR: no Application reads it anymore.
 2. Make `traefik` the default of `global.ingressController` and of ansible

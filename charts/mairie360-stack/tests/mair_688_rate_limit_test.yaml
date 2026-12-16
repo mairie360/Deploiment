@@ -2,7 +2,7 @@ suite: per-user rate limit of the business APIs (dev)
 # API_lib `RateLimiter::from_env` reads RATE_LIMIT_PER_SECOND and RATE_LIMIT_BURST; the chart sets
 # them for the four business APIs, elearning-api keeping its own higher budget.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 templates: [charts/APIs/templates/deployment.yaml]
 tests:
   - it: project, calendar and message share the common budget

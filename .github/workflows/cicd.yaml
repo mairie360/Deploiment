@@ -57,7 +57,7 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
-          version: v4.3.2
+          version: v4.3.3
 
       - name: Helm dependency build
         run: helm dependency build ./charts/mairie360-stack
@@ -145,6 +145,10 @@ jobs:
       # the accessible platform release note.
       - name: Test the platform RGAA rate and release note
         run: python3 -m unittest discover -s tests/rgaa -v
+
+      # Jira acceptance tickets moved with the staging / prod branches.
+      - name: Test the Jira recette sync
+        run: python3 -m unittest discover -s tests/jira -v
 
       # Every instance must start before argocd-image-updater's first pass
       # (MAIR-172): tags follow the image-updater's family for the env and

@@ -1,0 +1,132 @@
+suite: "MAIR-1240: retired front hosts answer a 301 to the single front"
+# After an environment's cut-over its former fronts are gone; their hosts stay
+# on the certificate and redirect, permanently, to the root of the front that
+# replaces them.
+values:
+  - fixtures/legacy-platform-values.yaml
+release:
+  name: r
+  namespace: mairie360-dev
+set:
+  Fronts.instances.project-front.enabled: false
+  Fronts.instances.calendar-front.enabled: false
+  ingress.redirects:
+    project: app
+    calendar: app
+tests:
+  - it: traefik answers with a permanent redirectRegex to the root of app.<domain>
+    templates: [templates/redirect-ingress.yaml]
+    set:
+      global.ingressController: traefik
+    asserts:
+      - hasDocuments: { count: 2 }
+      - equal:
+          path: spec.redirectRegex
+          value:
+            regex: "^https?://[^/]+(/.*)?$"
+            replacement: "https://app.dev.mairie360-eip.fr/"
+            permanent: true
+        documentSelector: { path: kind, value: Middleware }
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: mairie360-dev-r-mairie360-stack-redirect-app@kubernetescrd
+        documentSelector: { path: kind, value: Ingress }
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.entrypoints"]
+          value: websecure
+        documentSelector: { path: kind, value: Ingress }
+
+  - it: every retired host is routed, over the fronts certificate, without its own issuer
+    templates: [templates/redirect-ingress.yaml]
+    set:
+      global.ingressController: traefik
+    documentSelector: { path: kind, value: Ingress }
+    asserts:
+      - equal:
+          path: spec.tls
+          value:
+            - hosts: [calendar.dev.mairie360-eip.fr, project.dev.mairie360-eip.fr]
+              secretName: r-mairie360-stack-fronts-tls
+      - lengthEqual: { path: spec.rules, count: 2 }
+      - equal:
+          path: spec.rules[1].host
+          value: project.dev.mairie360-eip.fr
+      - notExists:
+          path: metadata.annotations["cert-manager.io/cluster-issuer"]
+
+  - it: nginx answers with permanent-redirect, HTTPS forced
+    templates: [templates/redirect-ingress.yaml]
+    set:
+      global.ingressController: nginx
+    asserts:
+      - hasDocuments: { count: 1 }
+      - isKind: { of: Ingress }
+      - equal:
+          path: metadata.annotations["nginx.ingress.kubernetes.io/permanent-redirect"]
+          value: "https://app.dev.mairie360-eip.fr/"
+      - equal:
+          path: metadata.annotations["nginx.ingress.kubernetes.io/force-ssl-redirect"]
+          value: "true"
+
+  - it: the retired hosts stay on the fronts certificate
+    templates: [templates/ingress.yaml]
+    asserts:
+      - contains:
+          path: spec.tls[0].hosts
+          content: project.dev.mairie360-eip.fr
+      - contains:
+          path: spec.tls[0].hosts
+          content: calendar.dev.mairie360-eip.fr
+      - notContains:
+          path: spec.rules
+          content: { host: project.dev.mairie360-eip.fr }
+          any: true
+
+  - it: a host still served by an enabled front cannot be redirected
+    templates: [templates/redirect-ingress.yaml]
+    set:
+      Fronts.instances.project-front.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "ingress.redirects.project: project.dev.mairie360-eip.fr is still served by the enabled front project-front"
+
+  - it: a redirect to a host no enabled front serves fails the render
+    templates: [templates/redirect-ingress.yaml]
+    set:
+      ingress.redirects: { project: nowhere }
+    asserts:
+      - failedTemplate:
+          errorMessage: "ingress.redirects.project points at nowhere, which no enabled front serves"
+
+  - it: no redirect configured, nothing rendered
+    templates: [templates/redirect-ingress.yaml]
+    set:
+      ingress.redirects: null
+    asserts:
+      - hasDocuments: { count: 0 }
+
+  - it: a long release name keeps one Middleware and Ingress name per target, under 63 characters
+    templates: [templates/redirect-ingress.yaml]
+    release:
+      name: tenant-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    set:
+      global.ingressController: traefik
+      ingress.redirects: { project: app, calendar: login }
+    asserts:
+      - hasDocuments: { count: 4 }
+      - equal:
+          path: metadata.name
+          value: tenant-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-mairie360-a172cedc
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: tenant-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-mairie360-a172cedc
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: tenant-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-mairie360-42882135
+        documentIndex: 2
+      - equal:
+          path: metadata.name
+          value: tenant-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-mairie360-42882135
+        documentIndex: 3

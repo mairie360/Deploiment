@@ -3,7 +3,7 @@ suite: observability (MAIR-131)
 # pod CPU/RAM to Scaleway Cockpit. Off by default; one flag turns on the
 # collector and the OTEL_* variables of the APIs together.
 values:
-  - ../../../clusters/mairie360/instances/dev/values.yaml
+  - fixtures/legacy-platform-values.yaml
 tests:
   - it: renders nothing while global.observability.enabled=false (default)
     set:

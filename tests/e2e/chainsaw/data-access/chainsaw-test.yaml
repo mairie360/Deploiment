@@ -98,6 +98,41 @@ spec:
             check:
               ($error): ~
 
+    - name: "redis shared prefix of the merged platform (MAIR-1240)"
+      try:
+        - script:
+            env:
+              - name: NAMESPACE
+                value: ($namespace)
+            content: |
+              set -u
+              kubectl -n "$NAMESPACE" exec client-redis -- sh -c '
+                FAILED=0
+                as() { u=$1; p=$2; shift 2; redis-cli -h "$REDIS_HOST" --user "$u" --pass "$p" --no-auth-warning "$@" 2>&1; }
+                expect() { # <label> <expected substring> <actual output>
+                  case "$3" in
+                    *"$2"*) echo "ok    $1" ;;
+                    *) echo "FAIL  $1: expected \"$2\", got \"$3\""; FAILED=1 ;;
+                  esac
+                }
+                expect "auth-api opens a session under the shared prefix" OK "$(as auth-api "$AUTH_API_PASSWORD" set mairie360-api:session:e2e 1 EX 60)"
+                expect "mairie360-api reads it" 1 "$(as mairie360-api "$MAIRIE360_API_PASSWORD" get mairie360-api:session:e2e)"
+                expect "mairie360-api ends it" 1 "$(as mairie360-api "$MAIRIE360_API_PASSWORD" del mairie360-api:session:e2e)"
+                expect "auth-api writes the revocation list" OK "$(as auth-api "$AUTH_API_PASSWORD" set revoked:e2e-merged 1 EX 60)"
+                expect "an old API cannot read the shared prefix" NOPERM "$(as project-api "$PROJECT_API_PASSWORD" get mairie360-api:session:e2e)"
+                expect "auth-api cannot touch an old API prefix" NOPERM "$(as auth-api "$AUTH_API_PASSWORD" get core-api:e2e)"
+                expect "auth-api cannot publish the chat events" NOPERM "$(as auth-api "$AUTH_API_PASSWORD" publish mairie360-api:sse:chat-events x)"
+                # PUBLISH answers the number of subscribers (0 here), NOPERM if refused.
+                out="$(as mairie360-api "$MAIRIE360_API_PASSWORD" publish mairie360-api:sse:chat-events x)"
+                case "$out" in
+                  [0-9]*) echo "ok    mairie360-api publishes them" ;;
+                  *) echo "FAIL  mairie360-api publishes them: got \"$out\""; FAILED=1 ;;
+                esac
+                exit $FAILED
+              '
+            check:
+              ($error): ~
+
     - name: postgres role
       try:
         - script:

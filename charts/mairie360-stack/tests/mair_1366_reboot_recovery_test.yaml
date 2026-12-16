@@ -1,0 +1,61 @@
+suite: "MAIR-1366: dev comes back on its own after a reboot of the machine"
+# After the reboot of 2026-12-05 Postgres replayed its WAL for longer than the
+# liveness probe allowed (1 s timeout, no startup probe) and was killed in a
+# loop, and the APIs, which panic after 30 s without Postgres, sat in
+# CrashLoopBackOff for minutes once it was back.
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+release:
+  name: r
+  namespace: mairie360-dev
+tests:
+  - it: Postgres gets 5 minutes to start before the liveness probe may kill it
+    templates: [charts/database/templates/statefulset.yaml]
+    asserts:
+      - equal: { path: "spec.template.spec.containers[0].startupProbe.periodSeconds", value: 5 }
+      - equal: { path: "spec.template.spec.containers[0].startupProbe.failureThreshold", value: 60 }
+      - equal: { path: "spec.template.spec.containers[0].startupProbe.timeoutSeconds", value: 5 }
+      - matchRegex:
+          path: "spec.template.spec.containers[0].startupProbe.exec.command[2]"
+          pattern: pg_isready .*-h 127\.0\.0\.1
+      - isNull: { path: "spec.template.spec.containers[0].livenessProbe.initialDelaySeconds" }
+
+  - it: no probe of Postgres times out after 1 s
+    templates: [charts/database/templates/statefulset.yaml]
+    asserts:
+      - equal: { path: "spec.template.spec.containers[0].readinessProbe.timeoutSeconds", value: 5 }
+      - equal: { path: "spec.template.spec.containers[0].livenessProbe.timeoutSeconds", value: 5 }
+
+  - it: every API waits for Postgres before starting
+    templates: [charts/APIs/templates/deployment.yaml]
+    asserts:
+      - hasDocuments: { count: 2 }
+      - equal: { path: "spec.template.spec.initContainers[0].name", value: wait-for-db }
+      - equal: { path: "spec.template.spec.initContainers[0].image", value: "postgres:18.7-alpine" }
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: { name: DB_HOST, value: r-database }
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: { name: DB_PORT, value: "5432" }
+      # The uid 65532 has no passwd entry: without PGUSER pg_isready never succeeds.
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: PGUSER
+            valueFrom:
+              secretKeyRef: { name: r-database-secret, key: POSTGRES_USER }
+      - matchRegex:
+          path: "spec.template.spec.initContainers[0].command[2]"
+          pattern: until pg_isready -q -h "\$DB_HOST" -p "\$DB_PORT"
+      - equal: { path: "spec.template.spec.initContainers[0].securityContext.readOnlyRootFilesystem", value: true }
+      - equal: { path: "spec.template.spec.initContainers[0].securityContext.allowPrivilegeEscalation", value: false }
+      - equal: { path: "spec.template.spec.initContainers[0].securityContext.capabilities.drop", value: ["ALL"] }
+      - notExists: { path: "spec.template.spec.initContainers[0].env[?(@.name == 'PGPASSWORD')]" }
+
+  - it: the wait can be turned off
+    templates: [charts/APIs/templates/deployment.yaml]
+    set:
+      APIs.waitForDb.enabled: false
+    asserts:
+      - notExists: { path: spec.template.spec.initContainers }

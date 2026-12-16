@@ -28,6 +28,8 @@ global:
   # ingress test needs the fronts there, whatever the instance says.
   domain: "e2e.invalid"
   ingressController: "traefik"
+  # Every secret is created here: no instance waits for a re-seal.
+  unsealedInstances: []
 
 ingress:
   clusterIssuer: "e2e-pebble"
@@ -37,6 +39,8 @@ secrets:
   # Placeholders: app-secrets requires the S3 pair when create=true.
   s3AccessKey: "e2e-s3-access-not-a-secret"
   s3SecretKey: "e2e-s3-secret-not-a-secret"
+  # The service token of auth-api and mairie360-api (at least 32 characters).
+  internalApiToken: "e2e-internal-api-token-not-a-secret-000"
 
 database:
   secret:
@@ -49,6 +53,8 @@ database:
     calendar-api: "e2e-calendar-api"
     message-api: "e2e-message-api"
     elearning-api: "e2e-elearning-api"
+    mairie360-api: "e2e-mairie360-api"
+    auth-api: "e2e-auth-api"
   persistence:
     size: "1Gi"
     # The instances ask for k3s's "local-path"; Kind's provisioner is "standard".
@@ -69,6 +75,8 @@ redis:
     calendar-api: "e2e-calendar-api"
     message-api: "e2e-message-api"
     elearning-api: "e2e-elearning-api"
+    auth-api: "e2e-auth-api"
+    mairie360-api: "e2e-mairie360-api"
     user-bff: "e2e-user-bff"
     project-bff: "e2e-project-bff"
     calendar-bff: "e2e-calendar-bff"

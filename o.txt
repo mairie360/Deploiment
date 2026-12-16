@@ -1,0 +1,8 @@
+Chart on Kind + Cilium: success
+gdpr / GDPR checklist: success
+CodeRabbit: success
+gdpr / GDPR checklist: success
+Enable auto-merge: skipped
+Secret scan (Gitleaks): success
+Detect e2e-relevant changes: success
+Lint & Template Validation: success

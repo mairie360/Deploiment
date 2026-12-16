@@ -31,6 +31,17 @@ spec:
             secretKeyRef:
               name: (join('-', [$release, 'redis']))
               key: project-api-password
+        # MAIR-1240: the two accounts of the merged platform share one prefix.
+        - name: AUTH_API_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: (join('-', [$release, 'redis']))
+              key: auth-api-password
+        - name: MAIRIE360_API_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: (join('-', [$release, 'redis']))
+              key: mairie360-api-password
         # MAIR-531: a BFF account, confined to its own prefix.
         - name: USER_BFF_PASSWORD
           valueFrom:
