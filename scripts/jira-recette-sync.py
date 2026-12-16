@@ -7,7 +7,9 @@ one of them moves (a Promote, or an argocd-image-updater commit on `staging`), t
   1. reads the image tags of the mairie360 instance of that environment before and after
      (clusters/_base/<env>.yaml, values.yaml, images.yaml, merged like the instances AppSet);
   2. for every image whose tag changed, lists the commits of its repository between the two
-     tags (GitHub compare API: `dev-<sha>` / `staging-<sha>` -> that commit, `X.Y.Z` -> `vX.Y.Z`)
+     tags (GitHub compare API: `dev-<sha>` / `staging-<sha>` -> that commit, `X.Y.Z` -> `vX.Y.Z`,
+     `X.Y.Z-dev.N` / `X.Y.Z-rc.N` -> the commit of the image's `org.opencontainers.image.revision`
+     label, read from GHCR, MAIR-1272)
      and collects the MAIR-<n> keys of their messages;
   3. posts them to the n8n workflow "Recette Jira : synchro des promotions Deploiment"
      (webhook `recette-jira-sync`, header `X-Auth-Header` = N8N_WEBHOOK_SECRET, like
@@ -79,6 +81,12 @@ DEFAULT_IMAGES = {"database": "database", "liquibase": "liquibase-migrations"}
 
 KEY = re.compile(r"\bMAIR-\d+\b")
 SHA_TAG = re.compile(r"^(?:dev|staging)-([0-9a-f]{7,40})$")
+# MAIR-1270 / MAIR-1272: the semver prerelease tags of mairie360/CICD's current major carry no sha.
+PRERELEASE_TAG = re.compile(r"^\d+\.\d+\.\d+-(?:dev|rc)\.\d+$")
+REVISION_LABEL = "org.opencontainers.image.revision"
+MANIFESTS = ", ".join((
+    "application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json"))
 SEMVER_TAG = re.compile(r"^v?(\d+\.\d+\.\d+)$")
 NULL_SHA = re.compile(r"^0+$")
 
@@ -161,10 +169,51 @@ def changed_images(before, after):
                   if before.get(name) != tag)
 
 
-def git_ref(tag):
-    """Commit-ish of a pinned tag: the sha of dev-/staging-<sha>, v<X.Y.Z> of a release, else None."""
+class _NoAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+    """GHCR blobs redirect to a signed URL on another host: never send it the registry token."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            new.remove_header("Authorization")
+        return new
+
+
+def image_revision(image, tag):
+    """Commit an image was built from (its revision label on GHCR), None when unreadable.
+
+    The mairie360 images are public: an anonymous pull token is enough.
+    """
+    opener = urllib.request.build_opener(_NoAuthOnRedirect)
+    path = "{}/{}".format(OWNER, image)
+
+    def get(url, headers=None):
+        with opener.open(urllib.request.Request(url, headers=headers or {}), timeout=30) as response:
+            return json.load(response)
+
+    try:
+        token = get("https://ghcr.io/token?" + urllib.parse.urlencode(
+            {"service": "ghcr.io", "scope": "repository:{}:pull".format(path)}))["token"]
+        auth = {"Authorization": "Bearer " + token, "Accept": MANIFESTS}
+        manifest = get("https://ghcr.io/v2/{}/manifests/{}".format(path, urllib.parse.quote(tag)), auth)
+        platforms = [m for m in manifest.get("manifests", [])
+                     if (m.get("platform") or {}).get("os") != "unknown"]
+        if platforms:
+            manifest = get("https://ghcr.io/v2/{}/manifests/{}".format(path, platforms[0]["digest"]), auth)
+        config = get("https://ghcr.io/v2/{}/blobs/{}".format(path, manifest["config"]["digest"]),
+                     {"Authorization": auth["Authorization"]})
+    except (urllib.error.URLError, KeyError, ValueError, IndexError):
+        return None
+    return ((config.get("config") or {}).get("Labels") or {}).get(REVISION_LABEL)
+
+
+def git_ref(tag, image=None, revision=image_revision):
+    """Commit-ish of a pinned tag: the sha of dev-/staging-<sha>, v<X.Y.Z> of a release, the
+    revision label of a X.Y.Z-dev.N / X.Y.Z-rc.N image, else None."""
     if tag is None:
         return None
+    if PRERELEASE_TAG.match(tag):
+        return revision(image, tag) if image else None
     match = SHA_TAG.match(tag)
     if match:
         return match.group(1)
@@ -229,7 +278,7 @@ def send_to_n8n(url, secret, payload):
 
 # ------------------------------------------------------------------ sync
 
-def collect(env, before_rev, after_rev, github, read=git_show):
+def collect(env, before_rev, after_rev, github, read=git_show, revision=image_revision):
     """Images that moved, with the MAIR keys of their new commits.
 
     Returns (moves, skipped): moves = [{image, repo, old, new, keys, truncated}],
@@ -243,7 +292,7 @@ def collect(env, before_rev, after_rev, github, read=git_show):
         if repo is None:
             skipped.append((name, "image inconnue de IMAGE_REPOS"))
             continue
-        base, head = git_ref(old_tag), git_ref(new_tag)
+        base, head = git_ref(old_tag, name, revision), git_ref(new_tag, name, revision)
         if base is None or head is None:
             skipped.append((name, "tag sans commit ({} -> {})".format(old_tag, new_tag)))
             continue

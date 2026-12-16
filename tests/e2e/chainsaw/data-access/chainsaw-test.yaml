@@ -158,6 +158,24 @@ spec:
                 else
                   echo "FAIL  core_api is a superuser"; FAILED=1
                 fi
+                # MAIR-1301: TLS with the server certificate verified, plaintext refused.
+                if psql -U core_api -tAc "select ssl from pg_stat_ssl where pid = pg_backend_pid()" | grep -qx t; then
+                  echo "ok    the session is encrypted (verify-full)"
+                else
+                  echo "FAIL  the session is not encrypted"; FAILED=1
+                fi
+                out="$(PGSSLMODE=disable psql -U core_api -c "select 1" 2>&1)"
+                case "$out" in
+                  *"no encryption"*) echo "ok    a plaintext connection is refused" ;;
+                  *) echo "FAIL  plaintext connection: $out"; FAILED=1 ;;
+                esac
+                # The pod address is not a name of the certificate.
+                ip="$(psql -U core_api -tAc "select host(inet_server_addr())")"
+                out="$(PGHOST="$ip" psql -U core_api -c "select 1" 2>&1)"
+                case "$out" in
+                  *"does not match host name"*) echo "ok    a name outside the certificate is not trusted" ;;
+                  *) echo "FAIL  connection by address $ip: $out"; FAILED=1 ;;
+                esac
                 exit $FAILED
               '
             check:

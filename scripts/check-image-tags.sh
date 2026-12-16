@@ -14,9 +14,12 @@
 #      (ansible, roles/k8s_argocd/defaults/main.yml `image_updater_policies`),
 #      so an instance starts before the image-updater's first pass and the
 #      image-updater can then move it forward:
-#        dev      -> dev-<git sha>
-#        staging  -> staging-<git sha>
+#        dev      -> X.Y.Z-dev.N   (or dev-<git sha> from the previous CICD major)
+#        staging  -> X.Y.Z-rc.N    (or staging-<git sha> from the previous CICD major)
 #        other    -> published semver (X.Y.Z), e.g. prod and client instances
+#      MAIR-1272: mairie360/CICD MAIR-1270 tags the services X.Y.Z-dev.N on dev and
+#      X.Y.Z-rc.N on staging; both formats are accepted until every service
+#      repo has moved to that CICD major.
 #      Mobile tags (`latest`, `dev-latest`, `dev`, ...) are rejected: they are
 #      either no longer pushed (`*-latest` since the CICD `docker-release`
 #      action) or make the running image depend on when the node pulled it.
@@ -36,6 +39,7 @@ if [ "${1:-}" = "--offline" ]; then OFFLINE=1; shift; fi
 if [ $# -gt 0 ]; then INSTANCES=("$@"); else INSTANCES=(clusters/*/instances/*); fi
 
 SHA_RE='[0-9a-f]{7,40}'
+PRE_RE='[0-9]+\.[0-9]+\.[0-9]+'
 SEMVER_RE='^v?[0-9]+\.[0-9]+\.[0-9]+$'
 FAILED=0
 ALL_IMAGES=$(mktemp)
@@ -56,8 +60,9 @@ rendered_images() {
 for dir in "${INSTANCES[@]}"; do
   env=$(basename "$dir")
   case "$env" in
-    dev|staging) policy="^${env}-${SHA_RE}\$"; expected="${env}-<git sha>" ;;
-    *)           policy="$SEMVER_RE";          expected="semver X.Y.Z" ;;
+    dev)     policy="^(${PRE_RE}-dev\.[0-9]+|dev-${SHA_RE})\$"; expected="X.Y.Z-dev.N (or dev-<git sha>)" ;;
+    staging) policy="^(${PRE_RE}-rc\.[0-9]+|staging-${SHA_RE})\$"; expected="X.Y.Z-rc.N (or staging-<git sha>)" ;;
+    *)       policy="$SEMVER_RE"; expected="semver X.Y.Z" ;;
   esac
   echo "[$dir] expecting $expected on ghcr.io/mairie360/*"
 

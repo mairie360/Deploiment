@@ -65,9 +65,11 @@ version before running restic.
        keepWeekly: 4
        keepMonthly: 6
    ```
-4. Once `egressDefaultDeny` is turned on for that instance, add the S3
-   endpoint to `global.networkPolicy.egressAllowCIDRs` — the backup pod's
-   only network need besides Postgres (already allowed by
+4. Egress is denied by default (`global.networkPolicy.egressDefaultDeny`):
+   the `backup` entry of `global.networkPolicy.egressFQDNs` opens
+   `s3.fr-par.scw.cloud` (and Key Manager) to the backup pods by name. A
+   bucket in another region needs its endpoint added to that entry — the
+   backup pod's only network need besides Postgres (already allowed by
    `charts/database/templates/network-policy.yaml`) is that bucket.
 
 Argo CD picks up the change on the next sync; there is no hook, so the

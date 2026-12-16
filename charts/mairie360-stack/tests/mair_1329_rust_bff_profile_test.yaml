@@ -57,6 +57,12 @@ tests:
     values:
       - ../../../clusters/_base/prod.yaml
       - ../../../clusters/client-example/instances/prod/values.yaml
+    # user-bff is retired in the prod base since the cut-over: bring one back.
+    set:
+      BFFs.instances.user-bff.enabled: true
+      BFFs.instances.user-bff.port: 4000
+      BFFs.instances.user-bff.image.repository: ghcr.io/mairie360/bff-user
+      BFFs.instances.user-bff.image.tag: "1.0.0"
     documentSelector:
       path: metadata.name
       value: RELEASE-NAME-user-bff

@@ -32,6 +32,7 @@ tests:
 
   - it: the collector admits the backup pods on OTLP
     templates: [charts/observability/templates/network-policy.yaml]
+    documentIndex: 0
     asserts:
       - contains:
           path: spec.ingress[0].from

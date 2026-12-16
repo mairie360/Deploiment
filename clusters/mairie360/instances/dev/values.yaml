@@ -61,9 +61,9 @@ global:
   ingressController: "traefik"
   networkPolicy:
     enabled: true
-    # Passer à true une fois les destinations externes connues et déclarées
-    # dans egressAllowCIDRs.
-    egressDefaultDeny: false
+    # Outbound traffic denied but for the namespace, the cluster DNS and the
+    # names of global.networkPolicy.egressFQDNs (chart defaults).
+    egressDefaultDeny: true
     # HTTP details (method, path, status) in Hubble on fronts -> bffs -> apis.
     # Requires the Cilium CNI installed by the Ansible role k8s_node.
     ciliumL7Visibility: true

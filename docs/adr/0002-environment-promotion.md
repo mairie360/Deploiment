@@ -7,7 +7,8 @@
 ## Context
 
 Image tags already move through the environments one at a time
-(argocd-image-updater tracks `dev-<sha>` / `staging-<sha>`, prod pins a
+(argocd-image-updater tracks `dev-<sha>` / `staging-<sha>`, since MAIR-1272 `X.Y.Z-dev.N` /
+`X.Y.Z-rc.N`, prod pins a
 semver). The Kubernetes manifests did not: every Application of the
 `instances` ApplicationSet used `targetRevision: main` with a single source,
 so the chart (`charts/mairie360-stack`) and the three `values.yaml` were read
