@@ -376,3 +376,18 @@ jobs:
             git push origin "$SHA:refs/heads/$TARGET"
           fi
           echo "\`$TARGET\` is now at \`$SHA\`. Argo CD picks it up on its next refresh." >> "$GITHUB_STEP_SUMMARY"
+
+  # Moves the REC tickets of what the branch now runs (A tester -> Staging ->
+  # En prod). The push above uses GITHUB_TOKEN, which starts no workflow, so
+  # the sync is called from here. Not on a rollback: tickets never go back.
+  jira:
+    name: Sync the Jira acceptance tickets
+    needs: [resolve, promote]
+    if: needs.promote.result == 'success' && !inputs.rollback && needs.resolve.outputs.current != ''
+    uses: ./.github/workflows/jira-recette-sync.yaml
+    with:
+      env: ${{ inputs.target }}
+      before: ${{ needs.resolve.outputs.current }}
+      after: ${{ needs.resolve.outputs.promoted }}
+    secrets:
+      N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}

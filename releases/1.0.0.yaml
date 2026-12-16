@@ -1,0 +1,33 @@
+# Release manifest (MAIR-1006): commit of each repo's main frozen when the release started.
+# Promotions run with -f sha=<sha>; semver is filled in once the repo is in prod.
+version: 1.0.0
+created: '2026-12-14T02:47:55Z'
+repos:
+  Database:
+    sha: 3ae94f813da72000b1ad70517724a7d6bdc443a9
+    dev_tag: dev-3ae94f8
+    semver: null
+  Auth_API:
+    sha: 6f3aedec4eec097422abb58eacfb62aea1b4fea1
+    dev_tag: dev-6f3aede
+    semver: null
+  Mairie360_API:
+    sha: 825cbb70524703b3ef7d432991f5ce1186e7d72c
+    dev_tag: dev-825cbb7
+    semver: null
+  Compliance_API:
+    sha: 51885a2f5750e81d9e8d6d98821b9518de483eb3
+    dev_tag: dev-51885a2
+    semver: null
+  Mairie360_BFF:
+    sha: 33c138f697363e22ac59d6491cdd3d740df7b2c6
+    dev_tag: dev-33c138f
+    semver: null
+  Login_Web_Service:
+    sha: f4f750b3c9defc7b320d902517dfdc38177dc268
+    dev_tag: dev-f4f750b
+    semver: null
+  Mairie360_Web_Service:
+    sha: 8ed9ca67789a2d04015a4075201da8dde9072479
+    dev_tag: dev-8ed9ca6
+    semver: null

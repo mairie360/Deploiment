@@ -22,10 +22,12 @@ secret:
 password: ""
 rolePasswords: {}
 
-# ACL commands granted to every role, limited to what API_lib's cache-aside
-# actually uses. The `default` account is disabled (see
+# ACL commands granted to every role, limited to what API_lib actually uses:
+# its cache-aside (get, set, del, exists, expire) and the atomic counters of
+# the authentication API's rate limits and second-factor attempts (INCR then
+# TTL on one key, MAIR-1290). The `default` account is disabled (see
 # templates/configmap.yaml: entrypoint.sh).
-aclCommands: ["get", "set", "del", "exists", "expire"]
+aclCommands: ["get", "set", "del", "exists", "expire", "incr", "ttl"]
 
 # Roles that also get Redis pub/sub on their own channels (`&<role>:*`) with
 # PUBLISH and SUBSCRIBE (MAIR-394). Message API relays its SSE chat events on

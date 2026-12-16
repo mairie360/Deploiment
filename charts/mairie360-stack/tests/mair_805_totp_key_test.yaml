@@ -6,9 +6,10 @@ suite: mair-805 totp encryption key
 tests:
   - it: "MAIR-805: core-api reads TOTP_ENCRYPTION_KEY from the app Secret, optional"
     templates: [charts/APIs/templates/deployment.yaml]
+    # core-api's behaviour, on the platform that still has it (prod runs the
+    # merged services since MAIR-1423: auth-api and mairie360-api share the key).
     values:
-      - ../../../clusters/_base/prod.yaml
-      - ../../../clusters/mairie360/instances/prod/values.yaml
+      - fixtures/legacy-platform-values.yaml
     documentSelector:
       path: metadata.name
       value: RELEASE-NAME-core-api
@@ -22,9 +23,10 @@ tests:
 
   - it: "MAIR-805: no other API gets TOTP_ENCRYPTION_KEY"
     templates: [charts/APIs/templates/deployment.yaml]
+    # core-api's behaviour, on the platform that still has it (prod runs the
+    # merged services since MAIR-1423: auth-api and mairie360-api share the key).
     values:
-      - ../../../clusters/_base/prod.yaml
-      - ../../../clusters/mairie360/instances/prod/values.yaml
+      - fixtures/legacy-platform-values.yaml
     documentSelector:
       path: metadata.name
       value: RELEASE-NAME-project-api
