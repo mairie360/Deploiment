@@ -79,7 +79,7 @@ tests:
     values:
       - ../../../clusters/_base/prod.yaml
       - ../../../clusters/mairie360/instances/prod/values.yaml
-    documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -89,7 +89,7 @@ tests:
     template: charts/APIs/templates/deployment.yaml
     values:
       - ../../../clusters/mairie360/instances/staging/values.yaml
-    documentSelector: { path: metadata.name, value: RELEASE-NAME-core-api }
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
