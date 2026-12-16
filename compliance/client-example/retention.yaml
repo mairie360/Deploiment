@@ -15,14 +15,16 @@ technical_logs:
 
 # Security logs (access_logs, connection_logs): the mairie fixes the period.
 # IP addresses in the request and security logs are kept for security (decision of
-# 2026-10-08): they are removed by the per-instance compliance scanner to come and/or encrypted
-# in the backups.
+# 2026-10-08) until their table's period below: the retention CronJob deletes the older rows
+# (fn_apply_retention_policies), the compliance service runs the same purge when its scan finds
+# rows past their period, and the backups keep them encrypted.
 security_logs:
-  ip_addresses: kept for security, removed by the per-instance compliance scanner to come and/or encrypted in backups
+  ip_addresses: kept for security until the period of their table, then deleted by the retention CronJob and the compliance service; encrypted in backups
   validated: null
 
 # One entry per row of Devops/Database retention_policies, applied by the retention CronJob
-# (chart value retention.policies).
+# (chart value retention.policies): every table below is purged past its period (DELETE),
+# users_audit_log included (the only deletion its append-only guard lets through).
 tables:
   sessions: {period: "6 months", validated: null}
   connection_logs: {period: "1 year", validated: null}

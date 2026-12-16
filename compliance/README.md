@@ -24,9 +24,10 @@ Changing a period: change it here **and** in the instance's values (`retention.p
 `backup.retention`) and `global.legal.retention` in the same PR, or CI fails. The retention CronJob writes `retention.policies`
 into `retention_policies` before every purge, so the configuration is the source of the periods.
 
-Decision of 2026-10-08: IP addresses stay in the request and security logs for security; the
-per-instance compliance scanner to come removes them and/or backups encrypt them (`retention.yaml`,
-`security_logs`).
+Decision of 2026-10-08: IP addresses stay in the request and security logs for security, until
+the period of their table: the retention CronJob deletes the older rows (`connection_logs` and
+`users_audit_log` included), the compliance service runs the same purge when its scan finds rows
+past their period, and backups keep them encrypted (`retention.yaml`, `security_logs`).
 
 Run locally: `python3 -m unittest discover -s tests/compliance && ./scripts/check-compliance.py`
 (`--strict`: pending validations fail too).
