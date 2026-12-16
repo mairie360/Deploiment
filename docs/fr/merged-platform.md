@@ -42,7 +42,9 @@ leur configuration.
   généré une fois par `scripts/seal-secrets.sh`) et les appelants `COMPLIANCE_API_URL`.
   `mairie360-api` refuse de démarrer sans eux : avant de déployer un `mairie360-api` qui efface par
   lui, activer `global.compliance.enabled`, ajouter une entrée `APIs.instances.compliance-api` activée
-  avec son image (l'interrupteur seul ne déploie aucun service de conformité) et resceller.
+  avec son image (l'interrupteur seul ne déploie aucun service de conformité), garder `mairie360-api`
+  dans `global.compliance.callers` (une liste qui l'omet ne lui donne aucune des deux variables) et
+  resceller.
 
 ## Secrets ajoutés après le scellement d'une instance
 

@@ -39,7 +39,8 @@ An instance can run both platforms at once (dev does): the new services are plai
   `COMPLIANCE_API_TOKEN` (`<release>-app-secrets`, generated once by `scripts/seal-secrets.sh`) and
   the callers `COMPLIANCE_API_URL`. `mairie360-api` refuses to start without them: before deploying a `mairie360-api` that
   erases through it, set `global.compliance.enabled`, add an enabled `APIs.instances.compliance-api`
-  entry with its image (the switch alone deploys no compliance service) and re-seal.
+  entry with its image (the switch alone deploys no compliance service), keep `mairie360-api` in
+  `global.compliance.callers` (an override that leaves it out gives it neither variable) and re-seal.
 
 ## Secrets added after an instance was sealed
 
