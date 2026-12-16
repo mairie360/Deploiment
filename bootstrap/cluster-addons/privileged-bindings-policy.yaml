@@ -1,0 +1,58 @@
+# Refuses any RoleBinding or ClusterRoleBinding to the built-in ClusterRoles
+# cluster-admin, admin or edit on every INSTANCE cluster (applied with the
+# ClusterIssuers by bootstrap/appsets/cluster-issuer-appset.yaml, project
+# mairie360-platform).
+#
+# The mairie360-instances AppProject has to allow ClusterRoleBinding (the
+# OpenTelemetry collector's read-only RBAC is rendered by the instance chart),
+# so Argo CD itself cannot tell a legitimate binding from one that hands a
+# pod the whole cluster. The API server can: this policy runs on every
+# request, Argo CD's included (it signs in with the cluster's admin
+# certificate, so RBAC alone would let it through).
+#
+# Still allowed, because Kubernetes and k3s create them: RoleBindings inside
+# kube-system, and bindings whose subjects are all kube-system service
+# accounts or the system:masters group (the bootstrap `cluster-admin`
+# binding). Objects already in the cluster are not touched; only a create or
+# an update is checked. Needs Kubernetes >= 1.30 (k3s v1.35 here).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: mairie360-no-privileged-bindings
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["rolebindings", "clusterrolebindings"]
+  variables:
+    - name: privileged
+      expression: >-
+        object.roleRef.kind == 'ClusterRole'
+        && object.roleRef.name in ['cluster-admin', 'admin', 'edit']
+    - name: systemOnly
+      expression: >-
+        has(object.subjects) && size(object.subjects) > 0
+        && object.subjects.all(s,
+             (s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace == 'kube-system')
+             || (s.kind == 'Group' && s.name == 'system:masters'))
+  validations:
+    - expression: >-
+        !variables.privileged
+        || (has(object.metadata.namespace) && object.metadata.namespace == 'kube-system')
+        || variables.systemOnly
+      messageExpression: >-
+        object.kind + ' ' + object.metadata.name + ' binds the ClusterRole '
+        + object.roleRef.name + ': cluster-admin, admin and edit may only be
+        bound to kube-system service accounts.'
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: mairie360-no-privileged-bindings
+spec:
+  policyName: mairie360-no-privileged-bindings
+  validationActions: [Deny, Audit]
