@@ -344,3 +344,9 @@ Fronts:
       port: 5008
       host: app
       image: { repository: ghcr.io/mairie360/mairie360-front, tag: "staging-0c11ec3" }
+      env:
+        # The browser sends the PDF and video files of a course straight to the
+        # e-learning bucket (presigned PUT signed by mairie360-api on S3_ENDPOINT):
+        # the CSP connect-src of the front opens that origin.
+        - name: ELEARNING_STORAGE_ORIGIN
+          value: "https://s3.fr-par.scw.cloud"
