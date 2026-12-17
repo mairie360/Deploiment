@@ -1,0 +1,47 @@
+suite: "Deploiment#453: the single front may send course files to the bucket on prod"
+# Regression: the variable was only set on dev, so the CSP of prod blocked the
+# PUT of a course file to the presigned URL mairie360-api signs on S3_ENDPOINT.
+values:
+  - ../../../clusters/_base/prod.yaml
+  - ../../../clusters/mairie360/instances/prod/values.yaml
+release:
+  name: r
+  namespace: mairie360-prod
+templates:
+  - charts/APIs/templates/deployment.yaml
+  - charts/Fronts/templates/deployment.yaml
+tests:
+  - it: the front opens connect-src to the object storage
+    template: charts/Fronts/templates/deployment.yaml
+    documentSelector: { path: metadata.name, value: r-mairie360-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ELEARNING_STORAGE_ORIGIN, value: "https://s3.fr-par.scw.cloud" }
+
+  - it: that origin is the endpoint the API signs the URLs on
+    template: charts/APIs/templates/deployment.yaml
+    documentSelector: { path: metadata.name, value: r-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: S3_ENDPOINT, value: "https://s3.fr-par.scw.cloud" }
+
+  - it: the front keeps the variables the chart derives
+    template: charts/Fronts/templates/deployment.yaml
+    documentSelector: { path: metadata.name, value: r-mairie360-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: MAIRIE360_FRONT_URL, value: "https://app.prod.mairie360-eip.fr/" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: LOGIN_FRONT_URL, value: "https://login.prod.mairie360-eip.fr/" }
+
+  - it: the login front does not get it
+    template: charts/Fronts/templates/deployment.yaml
+    documentSelector: { path: metadata.name, value: r-login-front }
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^ELEARNING_STORAGE_ORIGIN$
