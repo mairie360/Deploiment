@@ -127,6 +127,12 @@ ingress:
     elearning: app
     admin: app
 
+# Memory sizing (MAIR-1431, audit PERF-019): staging runs on a DEV1-M (4 GB) like dev, with the
+# merged platform only, so it takes dev's sizing instead of the chart defaults (256-512 MiB
+# limits per pod, meant for a bigger machine). The k6 gates of the promotion are the peak: check
+# the node's RSS during a full run before shrinking further, and move staging up a size rather
+# than raising these limits past the machine (the sum of the limits must stay under ~3 GiB, the
+# rest being k3s, Cilium and Argo CD).
 database:
   image:
     tag: "staging-3ae94f8"
@@ -135,14 +141,20 @@ database:
   persistence:
     size: "5Gi"
     storageClass: "local-path"
-  # 5 APIs x 8 pool connections + ~10 for Liquibase, backups, restore test,
-  # exporter and superuser slots.
+  resources:
+    requests: { memory: "96Mi", cpu: "100m" }
+    limits:   { memory: "384Mi", cpu: "1000m" }
+  # auth-api + mairie360-api, 8 pool connections each, + ~10 for Liquibase, backups, restore
+  # test, exporter and superuser slots.
   postgresql:
-    maxConnections: 50
+    maxConnections: 30
 
 redis:
   secret:
     create: false
+  resources:
+    requests: { memory: "32Mi", cpu: "50m" }
+    limits:   { memory: "192Mi", cpu: "500m" }
   # The JWT revocation list (`revoked:<sid>`) lives in this Redis: on an emptyDir the AOF is lost
   # when the pod is rescheduled and every revoked JWT is accepted again until it expires. A PVC
   # keeps it (the instance is one k3s node, local-path is bound to it; Recreate frees the volume).
@@ -194,9 +206,12 @@ backup:
     region: "fr-par"
 
 APIs:
+  resources:
+    requests: { memory: "24Mi", cpu: "50m" }
+    limits:   { memory: "192Mi", cpu: "500m" }
   # Every session token carries a revocable `sid` (MAIR-1292): refuse the others.
   requireSession: true
-  # Mirrors prod's pool: 5 APIs x 8, under database.postgresql.maxConnections.
+  # 2 APIs x 8, under database.postgresql.maxConnections.
   dbPool:
     minConnections: 2
     maxConnections: 8
@@ -236,6 +251,10 @@ APIs:
       enabled: true
       image: { repository: ghcr.io/mairie360/mairie360-api, tag: "staging-67a255b" }
       allowFrom: ["mairie360-bff"]
+      # Five APIs in one process: the working set of the old ones added up.
+      resources:
+        requests: { memory: "48Mi", cpu: "50m" }
+        limits:   { memory: "384Mi", cpu: "1000m" }
       env:
         - name: PUBLIC_URL
           value: "https://login.staging.mairie360-eip.fr"
@@ -273,6 +292,9 @@ APIs:
               key: S3_SECRET_KEY
 
 BFFs:
+  resources:
+    requests: { memory: "48Mi", cpu: "20m" }
+    limits:   { memory: "192Mi", cpu: "500m" }
   instances:
     # The single BFF (Rust, uid 10001). It still reads one URL per
     # former API, all pointed at mairie360-api, plus AUTH_API_URL (refresh,
@@ -281,6 +303,9 @@ BFFs:
       enabled: true
       port: 4009
       image: { repository: ghcr.io/mairie360/bff-mairie360, tag: "staging-f72d4d5" }
+      resources:
+        requests: { memory: "32Mi", cpu: "20m" }
+        limits:   { memory: "128Mi", cpu: "500m" }
       allowFrom: ["mairie360-front"]
       podSecurityContext:
         runAsNonRoot: true
@@ -296,6 +321,9 @@ BFFs:
         ELEARNING_API_URL: mairie360-api
 
 Fronts:
+  resources:
+    requests: { memory: "48Mi", cpu: "50m" }
+    limits:   { memory: "192Mi", cpu: "500m" }
   instances:
     # Signs in against auth-api (AUTH_API_URL, derived) and sends the user to
     # the single front afterwards: DASHBOARD_FRONT_URL is its default target
