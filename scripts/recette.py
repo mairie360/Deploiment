@@ -72,10 +72,29 @@ def num(key):
 
 # ------------------------------------------------------------------ registry
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader refusing a key written twice in one mapping (the last one would silently win)."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, "duplicate key {!r}".format(key), key_node.start_mark)
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
+def load_unique(text):
+    """yaml.safe_load, refusing duplicate keys."""
+    return yaml.load(text, Loader=_UniqueKeyLoader)  # noqa: S506 (a SafeLoader subclass)
+
+
 def load_registry(text):
     """{flag: {description, tickets}} of features.yaml; Refused listing every problem."""
     try:
-        data = yaml.safe_load(text) or {}
+        data = load_unique(text) or {}
     except yaml.YAMLError as exc:
         raise Refused("features.yaml: {}".format(exc))
     features = data.get("features") if isinstance(data, dict) else None
@@ -272,7 +291,20 @@ def decide(types, registry, enabled, statuses):
     return rows, blocking, bad_flags
 
 
-def render_gate(rows, blocking, bad_flags, exception, skipped, note=None):
+def unassessed(moves, skipped):
+    """Deliveries the gate could not read whole: their tickets were never checked.
+
+    A truncated comparison (over GitHub's 5 000 commits), a new image (no previous tag), a tag
+    without a commit or an image missing from IMAGE_REPOS. Only an identical or backward move
+    delivers nothing and is safe.
+    """
+    found = ["`{}` : comparaison tronquée ({} -> {})".format(m["image"], m["old"], m["new"])
+             for m in moves if m.get("truncated")]
+    found += ["`{}` : {}".format(name, why) for name, why in skipped if not why.startswith(sync.SAME_OR_BEHIND)]
+    return found
+
+
+def render_gate(rows, blocking, bad_flags, exception, skipped, note=None, unknown=()):
     lines = ["### Recette : tickets livrés par la promotion en prod", ""]
     if note:
         lines += ["> {}".format(note), ""]
@@ -281,10 +313,20 @@ def render_gate(rows, blocking, bad_flags, exception, skipped, note=None):
         lines += ["| {} | {} | {} |".format(*row) for row in rows]
     else:
         lines.append("Aucun ticket MAIR dans les commits livrés.")
-    if skipped:
-        lines += ["", "Images ignorées :", ""] + ["- `{}` : {}".format(n, why) for n, why in skipped]
+    same = [(n, why) for n, why in skipped if why.startswith(sync.SAME_OR_BEHIND)]
+    if same:
+        lines += ["", "Images ignorées :", ""] + ["- `{}` : {}".format(n, why) for n, why in same]
     if bad_flags:
         lines += ["", "Liste des flags de prod refusée :", ""] + ["- {}".format(p) for p in bad_flags]
+    if unknown:
+        lines += ["", "Livraisons non évaluées (leurs tickets n'ont pas été vérifiés) :", ""] + [
+            "- {}".format(u) for u in unknown]
+        if exception:
+            lines += ["", "> **Exception** : livraisons non évaluées acceptées pour cette promotion. Raison : {}".format(
+                exception)]
+        else:
+            lines += ["", "Promotion refusée : vérifier ces livraisons à la main, puis relancer avec "
+                      "`recette_exception` en donnant la raison."]
     if blocking:
         if exception:
             lines += ["", "> **Exception** : {} ticket(s) non validé(s) acceptés pour cette promotion. Raison : {}".format(
@@ -298,8 +340,13 @@ def render_gate(rows, blocking, bad_flags, exception, skipped, note=None):
 
 
 def gate(args, github, post, read=sync.git_show):
+    first = not args.current or bool(sync.NULL_SHA.match(args.current))
     try:
-        moves, skipped = sync.collect("prod", args.current, args.promoted, github, read)
+        if first:
+            # No previous prod commit: nothing to compare, but the flag list is still checked.
+            moves, skipped = [], [("prod", "pas de commit `prod` précédent : livraisons non comparées")]
+        else:
+            moves, skipped = sync.collect("prod", args.current, args.promoted, github, read)
         registry = load_registry(read(args.promoted, "features.yaml") or "")
         enabled = prod_flags(sync.values_at(args.promoted, "prod", read))
     except (sync.UsageError, Refused) as exc:
@@ -309,23 +356,26 @@ def gate(args, github, post, read=sync.git_show):
         print("::error title=Recette::{}".format(exc))
         return 1
     types = delivered(moves)
+    unknown = unassessed(moves, skipped)
     try:
         statuses = read_statuses(keys_to_read(types, registry, enabled), post, args.promoted, args.run_url)
     except sync.Error as exc:
         # Jira or n8n down: nothing says what is validated, so nothing passes (no exception either).
         print("::error title=Recette::{}".format(exc))
         args.write(render_gate([(k, "—", "statut inconnu") for k in sorted(types, key=num)], [], [], None, skipped,
-                               "Statuts REC illisibles ({}) : promotion refusée.".format(exc)))
+                               "Statuts REC illisibles ({}) : promotion refusée.".format(exc), unknown))
         return 1
     rows, blocking, bad_flags = decide(types, registry, enabled, statuses)
     exception = (args.exception or "").strip()
-    args.write(render_gate(rows, blocking, bad_flags, exception, skipped))
+    args.write(render_gate(rows, blocking, bad_flags, exception, skipped, unknown=unknown))
     for problem in bad_flags:
         print("::error title=Recette::{}".format(problem))
+    level = "warning" if exception else "error"
+    if unknown:
+        print("::{} title=Recette::livraisons non évaluées : {}".format(level, "; ".join(unknown)))
     if blocking:
-        level = "warning" if exception else "error"
         print("::{} title=Recette::tickets livrés non validés : {}".format(level, ", ".join(blocking)))
-    if bad_flags or (blocking and not exception):
+    if bad_flags or ((blocking or unknown) and not exception):
         return 1
     return 0
 
@@ -404,8 +454,13 @@ def compute_features(args, post):
     enabled, done, pending = compute(registry, statuses)
     args.write(render_compute(enabled, done, pending, statuses, sorted(current)))
     if args.write_values and enabled != sorted(current):
+        try:
+            updated = write_prod_list(text, enabled)  # before opening: a marker error keeps the file
+        except Refused as exc:
+            print("::error title=features.yaml::{}".format(exc))
+            return 2
         with open(PROD_VALUES, "w", encoding="utf-8") as f:
-            f.write(write_prod_list(text, enabled))
+            f.write(updated)
         print("clusters/_base/prod.yaml updated: commit it on main, then promote.")
     return 0
 
@@ -436,9 +491,6 @@ def main(argv=None, post=sync.send_to_n8n, github=None):
         return check_features(args)
     if args.command == "compute-features":
         return compute_features(args, post)
-    if not args.current or sync.NULL_SHA.match(args.current):
-        write("### Recette\n\nPas de commit `prod` précédent : rien à comparer.\n")
-        return 0
     github = github or sync.GitHub(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"))
     return gate(args, github, post)
 

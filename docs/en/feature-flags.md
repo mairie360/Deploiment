@@ -32,8 +32,14 @@ in the job summary and **refuses** the promotion while one of them is neither «
   or its REC ticket;
 - a ticket of a feature flag prod keeps off (below): its code is dark.
 
-`recette_exception` (the reason, who decided, the ticket) accepts the blocking tickets for this
-promotion only: the run writes it in its summary and as a warning. Refused whatever the exception:
+A delivery the gate cannot read whole is refused too, since its tickets were never checked: a
+comparison GitHub truncated (over 5 000 commits), a new image (no previous tag to compare with), a
+tag without a commit, an image missing from `IMAGE_REPOS`, and the very first prod promotion (no
+previous `prod` commit; the prod flag list is still checked). An identical or backward move
+delivers nothing and passes.
+
+`recette_exception` (the reason, who decided, the ticket) accepts the blocking tickets and the
+deliveries not assessed for this promotion only: the run writes it in its summary and as a warning. Refused whatever the exception:
 Jira or n8n unreachable (nothing says what is validated), and a prod flag list that would turn on a
 flag not validated.
 

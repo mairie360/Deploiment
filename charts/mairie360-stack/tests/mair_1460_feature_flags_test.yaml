@@ -33,7 +33,7 @@ tests:
   - it: prod refuses to turn every flag on
     template: templates/feature-flags.yaml
     set:
-      global.features.all: true
+      global.features: { all: true, enabled: [] }
     asserts:
       - failedTemplate:
           errorPattern: "global.features.all is forbidden on this instance"
@@ -41,7 +41,7 @@ tests:
   - it: an instance without the prohibition turns every flag on with `*`
     templates: [charts/APIs/templates/deployment.yaml, charts/BFFs/templates/deployment.yaml, charts/Fronts/templates/deployment.yaml]
     set:
-      global.features: { all: true, allForbidden: false }
+      global.features: { all: true, allForbidden: false, enabled: [] }
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env

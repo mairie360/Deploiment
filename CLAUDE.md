@@ -186,7 +186,11 @@ Docs: `docs/en|fr/feature-flags.md`.
   refused). Refused while a delivered key is neither « Prêt » nor « En prod » (no REC ticket = not
   validated; `obsolete` REC tickets left out), except: every commit naming it is `ci` / `test` /
   `docs` / `chore`, label `hors-recette` (MAIR or REC ticket), or it belongs to a flag prod keeps
-  off. Input `recette_exception` (the reason) turns those refusals into a warning. Always refused:
+  off. A delivery the gate cannot read whole is refused as well (truncated GitHub comparison, new
+  image without a previous tag, tag without commit, image missing from `IMAGE_REPOS`, first prod
+  promotion without a previous commit, where the prod flags are still checked); only an identical or
+  backward move (`sync.SAME_OR_BEHIND`) passes. Input `recette_exception` (the reason) turns those
+  refusals into a warning. Always refused:
   n8n / Jira unreachable or `N8N_WEBHOOK_SECRET` missing, a prod flag unknown to `features.yaml` or
   whose tickets are not all validated.
 - **Feature flags** (MAIR-1460): `features.yaml` (root) maps each flag (feature name, kebab case,

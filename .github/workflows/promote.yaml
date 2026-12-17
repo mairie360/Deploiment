@@ -335,7 +335,9 @@ jobs:
   # every image tag that moves, with their REC status read through n8n (read-only). Refused while
   # a delivered ticket is neither « Prêt » nor « En prod », unless its commits are all ci / test /
   # docs / chore, it carries the label `hors-recette`, or its code sits behind a flag prod keeps
-  # off (features.yaml); recette_exception accepts them for this promotion, with its reason. A
+  # off (features.yaml). A delivery it cannot read whole (truncated comparison, new image, first
+  # prod promotion: the prod flags are still checked) is refused as well. recette_exception
+  # accepts both for this promotion, with its reason. A
   # flag of the prod list whose tickets are not all validated, and Jira or n8n unreachable, are
   # refused whatever the exception. docs/en/feature-flags.md.
   recette:

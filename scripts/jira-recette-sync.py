@@ -299,6 +299,10 @@ def send_to_n8n(url, secret, payload):
 
 # ------------------------------------------------------------------ sync
 
+# Reason of the skipped images whose new tag delivers nothing: the only skip the prod gate accepts.
+SAME_OR_BEHIND = "retour en arrière ou même commit"
+
+
 def collect(env, before_rev, after_rev, github, read=git_show, revision=image_revision):
     """Images that moved, with the MAIR keys of their new commits.
 
@@ -322,7 +326,7 @@ def collect(env, before_rev, after_rev, github, read=git_show, revision=image_re
         seen[(repo, base, head)] = True
         status, messages, truncated = github.compare(repo, base, head)
         if status in ("behind", "identical"):
-            skipped.append((name, "retour en arrière ou même commit ({} -> {})".format(old_tag, new_tag)))
+            skipped.append((name, "{} ({} -> {})".format(SAME_OR_BEHIND, old_tag, new_tag)))
             continue
         moves.append({"image": name, "repo": repo, "old": old_tag, "new": new_tag,
                       "keys": keys_of(messages), "types": key_types(messages), "truncated": truncated})

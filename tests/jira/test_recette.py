@@ -41,11 +41,11 @@ def status(key, *rec, labels=(), found=True):
 
 
 class FakeGitHub:
-    def __init__(self, messages):
-        self.messages = messages
+    def __init__(self, messages, status="ahead", truncated=False):
+        self.messages, self.status, self.truncated = messages, status, truncated
 
     def compare(self, repo, base, head):
-        return "ahead", self.messages, False
+        return self.status, self.messages, self.truncated
 
 
 class Args:
@@ -73,7 +73,7 @@ class GateTest(unittest.TestCase):
         os.environ.clear()
         os.environ.update(self.env)
 
-    def run_gate(self, messages, tickets, exception="", fail=None):
+    def run_gate(self, messages, tickets, exception="", fail=None, github=None, current="old"):
         def post(url, secret, payload):
             self.calls.append(payload)
             if fail:
@@ -81,8 +81,10 @@ class GateTest(unittest.TestCase):
             return {"tickets": [t for t in tickets if t["key"] in payload["keys"]]}
 
         args = Args(exception)
+        args.current = current
         with redirect_stdout(io.StringIO()) as out:
-            code = recette.gate(args, FakeGitHub(messages), post, lambda rev, path: self.files.get((rev, path)))
+            code = recette.gate(args, github or FakeGitHub(messages), post,
+                                lambda rev, path: self.files.get((rev, path)))
         return code, "".join(args.out), out.getvalue()
 
     def test_a_delivered_ticket_not_validated_blocks(self):
@@ -188,6 +190,51 @@ class GateTest(unittest.TestCase):
         self.assertIn("`ghost` of the prod list is not declared", summary)
 
 
+    def test_a_truncated_comparison_is_refused(self):
+        # Only a `chore` is visible: the commits GitHub left out could hold the `fix` of MAIR-10.
+        github = FakeGitHub(["chore: MAIR-10 deps"], truncated=True)
+        code, summary, log = self.run_gate(None, [], github=github)
+        self.assertEqual(code, 1)
+        self.assertIn("`mairie360-api` : comparaison tronquée (1.0.0 -> 1.1.0)", summary)
+        self.assertIn("::error title=Recette::livraisons non évaluées", log)
+
+    def test_a_new_image_is_not_assessed_and_refused(self):
+        self.files[("old", "clusters/_base/prod.yaml")] = "global: {features: {allForbidden: true, enabled: []}}\n"
+        code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [])
+        self.assertEqual(code, 1)
+        self.assertIn("Livraisons non évaluées", summary)
+        self.assertIn("tag sans commit (None -> 1.1.0)", summary)
+
+    def test_an_exception_accepts_deliveries_not_assessed(self):
+        github = FakeGitHub(["feat: MAIR-10 a"], truncated=True)
+        code, summary, log = self.run_gate(None, [status("MAIR-10", ("REC-5", "Prêt"))], github=github,
+                                           exception="historique vérifié à la main")
+        self.assertEqual(code, 0)
+        self.assertIn("livraisons non évaluées acceptées", summary)
+        self.assertIn("::warning title=Recette::livraisons non évaluées", log)
+
+    def test_an_identical_or_backward_move_is_safe(self):
+        code, summary, _ = self.run_gate([], [], github=FakeGitHub([], status="behind"))
+        self.assertEqual(code, 0)
+        self.assertIn("Images ignorées", summary)
+        self.assertNotIn("Livraisons non évaluées", summary)
+
+    def test_the_first_prod_promotion_still_checks_the_flags(self):
+        self.files[("new", "clusters/_base/prod.yaml")] = PROD.format(enabled="[budget-tracking]", tag="1.1.0")
+        tickets = [status("MAIR-20", ("REC-7", "Prêt")), status("MAIR-21", ("REC-8", "Staging"))]
+        code, summary, _ = self.run_gate([], tickets, current="", exception="création de la branche prod")
+        self.assertEqual(code, 1)
+        self.assertIn("pas validé : MAIR-21", summary)
+        self.assertEqual(sorted(self.calls[0]["keys"]), ["MAIR-20", "MAIR-21"])
+
+    def test_the_first_prod_promotion_needs_an_exception(self):
+        code, summary, _ = self.run_gate([], [], current="0" * 40)
+        self.assertEqual(code, 1)
+        self.assertIn("pas de commit `prod` précédent", summary)
+        code, _, _ = self.run_gate([], [], current="", exception="création de la branche prod")
+        self.assertEqual(code, 0)
+
+
 class RegistryTest(unittest.TestCase):
     def test_registry(self):
         registry = recette.load_registry(REGISTRY)
@@ -201,7 +248,10 @@ class RegistryTest(unittest.TestCase):
                      "features: {budget: {description: x, tickets: [REC-1]}}",
                      "features: {budget: {tickets: [MAIR-1]}}",
                      "features: {budget: {description: x, tickets: [MAIR-1], prod: true}}",
-                     "features: [budget]"]:
+                     "features: [budget]",
+                     # a key written twice: the last one would silently drop tickets
+                     "features: {budget: {description: x, tickets: [MAIR-1, MAIR-2], tickets: [MAIR-1]}}",
+                     "features:\n  budget: {description: x, tickets: [MAIR-1]}\n  budget: {description: y, tickets: [MAIR-2]}\n"]:
             with self.assertRaises(recette.Refused, msg=text):
                 recette.load_registry(text)
 
@@ -258,6 +308,26 @@ features:
                 os.environ.clear()
                 os.environ.update(orig[2])
             self.assertIn("enabled: [budget-tracking]", Path(values).read_text())
+
+    def test_compute_features_keeps_the_file_when_the_markers_are_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry, values = os.path.join(tmp, "features.yaml"), os.path.join(tmp, "prod.yaml")
+            Path(registry).write_text(REGISTRY)
+            original = "global:\n  features:\n    enabled: []\n# local, uncommitted\n"
+            Path(values).write_text(original)
+            orig = recette.REGISTRY, recette.PROD_VALUES, dict(os.environ)
+            recette.REGISTRY, recette.PROD_VALUES = registry, values
+            os.environ["N8N_WEBHOOK_SECRET"] = "secret-de-test"
+            post = lambda url, secret, payload: {"tickets": [
+                status("MAIR-20", ("REC-1", "Prêt")), status("MAIR-21", ("REC-2", "Prêt"))]}
+            try:
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(recette.main(["compute-features", "--write"], post=post), 2)
+            finally:
+                recette.REGISTRY, recette.PROD_VALUES = orig[0], orig[1]
+                os.environ.clear()
+                os.environ.update(orig[2])
+            self.assertEqual(Path(values).read_text(), original)
 
 
 class SyncSummaryTest(unittest.TestCase):

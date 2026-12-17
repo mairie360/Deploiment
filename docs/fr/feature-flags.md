@@ -33,8 +33,14 @@ dans le résumé du job et **refuse** la promotion tant que l'un d'eux n'est ni 
   sur le ticket MAIR ou son ticket REC ;
 - un ticket d'un flag que la prod garde désactivé (ci-dessous) : son code est éteint.
 
-`recette_exception` (la raison, qui a décidé, le ticket) accepte les tickets bloquants pour cette
-seule promotion : le run l'écrit dans son résumé et en avertissement. Refusé quelle que soit
+Une livraison que le contrôle ne peut pas lire en entier est refusée aussi, car ses tickets n'ont
+pas été vérifiés : une comparaison tronquée par GitHub (plus de 5 000 commits), une nouvelle image
+(pas de tag précédent à comparer), un tag sans commit, une image absente d'`IMAGE_REPOS`, et la
+toute première promotion en prod (pas de commit `prod` précédent ; la liste des flags de prod est
+quand même vérifiée). Un retour en arrière ou un même commit ne livre rien et passe.
+
+`recette_exception` (la raison, qui a décidé, le ticket) accepte les tickets bloquants et les
+livraisons non évaluées pour cette seule promotion : le run l'écrit dans son résumé et en avertissement. Refusé quelle que soit
 l'exception : Jira ou n8n injoignable (rien ne dit ce qui est validé), et une liste de flags de prod
 qui activerait un flag non validé.
 
