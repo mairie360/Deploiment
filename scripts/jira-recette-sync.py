@@ -13,9 +13,13 @@ one of them moves (a Promote, or an argocd-image-updater commit on `staging`), t
      and collects the MAIR-<n> keys of their messages;
   3. posts them to the n8n workflow "Recette Jira : synchro des promotions Deploiment"
      (webhook `recette-jira-sync`, header `X-Auth-Header` = N8N_WEBHOOK_SECRET, like
-     mairie360/CICD's notify action). n8n holds the Jira credentials and moves the linked REC
-     tickets forward (`A tester` -> `Staging` -> `En prod`, never backwards, never a ticket
-     labelled `obsolete`, with a comment), then answers with its plan, written to the summary.
+     mairie360/CICD's notify action). n8n holds the Jira credentials and moves the REC tickets
+     of those keys forward, with a comment: the tickets linked to a MAIR key, and a MAIR ticket
+     moved to REC itself (its former key still resolves, MAIR-1458). Staging: `A tester` ->
+     `Staging`. Prod: only `Prêt` -> `En prod`; a delivered ticket still `A tester` or
+     `Staging` stays where it is and is listed as delivered without validation. Never
+     backwards, never a ticket labelled `obsolete`. Its answer (plan, moved, unvalidated...)
+     is written to the summary.
 
     scripts/jira-recette-sync.py --env staging|prod --before <sha> --after <sha>
                                  [--run-url <url>] [--summary <file>] [--dry-run]
@@ -80,6 +84,8 @@ IMAGE_REPOS = dict(line.split() for line in """
 DEFAULT_IMAGES = {"database": "database", "liquibase": "liquibase-migrations"}
 
 KEY = re.compile(r"\bMAIR-\d+\b")
+# Conventional Commits type of a message's first line (`feat(scope)!: ...` -> feat).
+COMMIT_TYPE = re.compile(r"^([a-z]+)(?:\([^)]*\))?!?:")
 SHA_TAG = re.compile(r"^(?:dev|staging)-([0-9a-f]{7,40})$")
 # MAIR-1270 / MAIR-1272: the semver prerelease tags of mairie360/CICD's current major carry no sha.
 PRERELEASE_TAG = re.compile(r"^\d+\.\d+\.\d+-(?:dev|rc)\.\d+$")
@@ -231,6 +237,21 @@ def keys_of(messages):
     return sorted(keys, key=lambda k: int(k.split("-")[1]))
 
 
+def commit_type(message):
+    """Conventional Commits type of a message (`fix`, `chore`...), `unknown` without one."""
+    match = COMMIT_TYPE.match((message or "").lstrip())
+    return match.group(1) if match else "unknown"
+
+
+def key_types(messages):
+    """{MAIR key: sorted commit types of the messages naming it} (MAIR-1459)."""
+    found = {}
+    for message in messages:
+        for key in set(KEY.findall(message or "")):
+            found.setdefault(key, set()).add(commit_type(message))
+    return {key: sorted(types) for key, types in found.items()}
+
+
 # ------------------------------------------------------------------ HTTP
 
 def request(method, url, headers, body=None):
@@ -304,7 +325,7 @@ def collect(env, before_rev, after_rev, github, read=git_show, revision=image_re
             skipped.append((name, "retour en arrière ou même commit ({} -> {})".format(old_tag, new_tag)))
             continue
         moves.append({"image": name, "repo": repo, "old": old_tag, "new": new_tag,
-                      "keys": keys_of(messages), "truncated": truncated})
+                      "keys": keys_of(messages), "types": key_types(messages), "truncated": truncated})
     return moves, skipped
 
 
@@ -340,6 +361,11 @@ def render_summary(env, moves, skipped, answer, note):
                     step.get("rec"), step.get("from"), step.get("to"), ", ".join(step.get("dev") or []), done))
         else:
             lines += ["", "Aucun ticket de recette à avancer."]
+        unvalidated = answer.get("unvalidated") or []
+        if unvalidated:
+            lines += ["", "> [!WARNING]", "> Livrés en prod sans validation de recette (laissés en place) : " + ", ".join(
+                "{} ({} : {})".format(u.get("rec"), u.get("status"), ", ".join(u.get("dev") or []))
+                for u in unvalidated)]
         ignored = answer.get("ignored") or []
         if ignored:
             lines += ["", "Laissés tels quels : " + ", ".join(

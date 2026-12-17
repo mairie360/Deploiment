@@ -49,6 +49,7 @@ spec:
               containerPort: {{ $port }}
           env:
             {{- include "fronts.commonEnv" $ | nindent 12 }}
+            {{- include "mairie360.featureFlagsEnv" $ | nindent 12 }}
             - name: PORT
               value: {{ $port | quote }}
             {{- include "fronts.trustIngressIpHeaders" (dict "root" $ "name" $frontName "config" $frontConfig) | nindent 12 }}

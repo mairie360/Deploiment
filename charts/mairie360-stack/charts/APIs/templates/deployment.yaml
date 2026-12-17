@@ -100,6 +100,7 @@ spec:
             periodSeconds: 10
           env:
             {{- include "apis.commonEnv" $ctx | nindent 12 }}
+            {{- include "mairie360.featureFlagsEnv" $ | nindent 12 }}
             {{- with (include "mairie360.dbTlsEnv" $ | trim) }}{{ . | nindent 12 }}{{- end }}
             {{- with $apiConfig.env }}
             {{- tpl (toYaml .) $ | nindent 12 }}

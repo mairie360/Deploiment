@@ -1,0 +1,277 @@
+"""Prod gate on the acceptance (MAIR-1459) and the prod feature flags (MAIR-1460)."""
+import importlib.util
+import io
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).parents[2]
+spec = importlib.util.spec_from_file_location("recette", ROOT / "scripts" / "recette.py")
+recette = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(recette)
+sync = recette.sync
+
+PROD = """
+global:
+  features:
+    allForbidden: true
+    # BEGIN features.enabled (scripts/recette.py)
+    enabled: {enabled}
+    # END features.enabled
+APIs:
+  instances:
+    mairie360-api:
+      image: {{ repository: ghcr.io/mairie360/mairie360-api, tag: "{tag}" }}
+"""
+
+REGISTRY = """
+features:
+  budget-tracking:
+    description: Budget des projets
+    tickets: [MAIR-20, MAIR-21]
+"""
+
+
+def status(key, *rec, labels=(), found=True):
+    """A ticket of n8n's status answer; rec = ("REC-1", "Prêt"[, labels])."""
+    return {"key": key, "found": found, "labels": list(labels),
+            "rec": [{"key": r[0], "status": r[1], "labels": list(r[2]) if len(r) > 2 else []} for r in rec]}
+
+
+class FakeGitHub:
+    def __init__(self, messages):
+        self.messages = messages
+
+    def compare(self, repo, base, head):
+        return "ahead", self.messages, False
+
+
+class Args:
+    def __init__(self, exception=""):
+        self.current, self.promoted, self.exception, self.run_url = "old", "new", exception, ""
+        self.out = []
+
+    def write(self, text):
+        self.out.append(text)
+
+
+class GateTest(unittest.TestCase):
+    def setUp(self):
+        self.env = dict(os.environ)
+        os.environ["N8N_WEBHOOK_SECRET"] = "secret-de-test"
+        os.environ.pop("N8N_RECETTE_URL", None)
+        self.files = {
+            ("old", "clusters/_base/prod.yaml"): PROD.format(enabled="[]", tag="1.0.0"),
+            ("new", "clusters/_base/prod.yaml"): PROD.format(enabled="[]", tag="1.1.0"),
+            ("new", "features.yaml"): REGISTRY,
+        }
+        self.calls = []
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.env)
+
+    def run_gate(self, messages, tickets, exception="", fail=None):
+        def post(url, secret, payload):
+            self.calls.append(payload)
+            if fail:
+                raise sync.Error(fail)
+            return {"tickets": [t for t in tickets if t["key"] in payload["keys"]]}
+
+        args = Args(exception)
+        with redirect_stdout(io.StringIO()) as out:
+            code = recette.gate(args, FakeGitHub(messages), post, lambda rev, path: self.files.get((rev, path)))
+        return code, "".join(args.out), out.getvalue()
+
+    def test_a_delivered_ticket_not_validated_blocks(self):
+        code, summary, log = self.run_gate(["feat: MAIR-10 thing"], [status("MAIR-10", ("REC-5", "Staging"))])
+        self.assertEqual(code, 1)
+        self.assertIn("| MAIR-10 | REC-5 : Staging | **bloquant** |", summary)
+        self.assertIn("Promotion refusée : MAIR-10", summary)
+        self.assertIn("::error title=Recette::tickets livrés non validés : MAIR-10", log)
+        self.assertEqual(self.calls[0]["mode"], "status")
+        self.assertTrue(self.calls[0]["dry_run"], "an older workflow must move nothing")
+
+    def test_a_ticket_not_moved_to_rec_counts_as_not_validated(self):
+        code, summary, _ = self.run_gate(["fix: MAIR-11 bug"], [status("MAIR-11")])
+        self.assertEqual(code, 1)
+        self.assertIn("pas de ticket de recette (REC)", summary)
+
+    def test_validated_tickets_pass(self):
+        code, summary, _ = self.run_gate(["feat: MAIR-10 a", "fix: MAIR-11 b"], [
+            status("MAIR-10", ("REC-5", "Prêt")), status("MAIR-11", ("REC-6", "En prod"))])
+        self.assertEqual(code, 0)
+        self.assertIn("| MAIR-10 | REC-5 : Prêt | validé |", summary)
+
+    def test_a_moved_ticket_is_its_own_rec_ticket(self):
+        code, _, _ = self.run_gate(["feat: MAIR-1411 qa"], [status("MAIR-1411", ("REC-50", "Prêt"))])
+        self.assertEqual(code, 0)
+
+    def test_obsolete_rec_tickets_are_left_out(self):
+        code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [
+            status("MAIR-10", ("REC-5", "A tester", ["obsolete"]), ("REC-9", "Prêt"))])
+        self.assertEqual(code, 0)
+        code, _, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt", ["obsolete"]))])
+        self.assertEqual(code, 1)
+
+    def test_technical_commits_are_exempt_without_asking_jira(self):
+        code, summary, _ = self.run_gate(
+            ["ci: MAIR-30 pipeline", "test: MAIR-30 more", "chore(deps): MAIR-31 bump", "docs: MAIR-32 readme"], [])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls, [], "no status needed")
+        self.assertIn("| MAIR-30 | — | exempté (commits ci, test) |", summary)
+
+    def test_one_functional_commit_is_enough_to_need_the_acceptance(self):
+        code, _, _ = self.run_gate(["chore: MAIR-30 a", "fix: MAIR-30 b"], [status("MAIR-30", ("REC-1", "A tester"))])
+        self.assertEqual(code, 1)
+
+    def test_a_commit_without_type_is_not_exempt(self):
+        code, _, _ = self.run_gate(["Merge MAIR-33"], [status("MAIR-33")])
+        self.assertEqual(code, 1)
+
+    def test_the_hors_recette_label_exempts(self):
+        code, summary, _ = self.run_gate(["fix: MAIR-12 align"], [status("MAIR-12", labels=["hors-recette"])])
+        self.assertEqual(code, 0)
+        self.assertIn("exempté (label `hors-recette`)", summary)
+        code, _, _ = self.run_gate(["fix: MAIR-12 align"], [status("MAIR-12", ("REC-3", "A tester", ["hors-recette"]))])
+        self.assertEqual(code, 0)
+
+    def test_an_exception_turns_the_refusal_into_a_warning(self):
+        code, summary, log = self.run_gate(["fix: MAIR-10 hotfix"], [status("MAIR-10", ("REC-5", "A tester"))],
+                                           exception="correctif urgent, recette MAIR-99")
+        self.assertEqual(code, 0)
+        self.assertIn("**Exception**", summary)
+        self.assertIn("correctif urgent, recette MAIR-99", summary)
+        self.assertIn("::warning title=Recette::", log)
+
+    def test_jira_unreachable_refuses_even_with_an_exception(self):
+        code, summary, log = self.run_gate(["feat: MAIR-10 a"], [], exception="urgent", fail="POST: HTTP 500")
+        self.assertEqual(code, 1)
+        self.assertIn("Statuts REC illisibles", summary)
+
+    def test_without_the_n8n_secret_the_gate_refuses(self):
+        os.environ.pop("N8N_WEBHOOK_SECRET")
+        code, _, log = self.run_gate(["feat: MAIR-10 a"], [])
+        self.assertEqual(code, 1)
+        self.assertIn("N8N_WEBHOOK_SECRET", log)
+
+    def test_an_older_workflow_without_status_mode_is_refused(self):
+        def post(url, secret, payload):
+            return {"plan": [], "moved": []}
+
+        with redirect_stdout(io.StringIO()):
+            with self.assertRaises(sync.Error):
+                recette.read_statuses({"MAIR-10"}, post)
+
+    def test_a_ticket_behind_a_flag_off_in_prod_does_not_block(self):
+        code, summary, _ = self.run_gate(["feat: MAIR-20 budget"], [])
+        self.assertEqual(code, 0)
+        self.assertIn("derrière le flag `budget-tracking` (désactivé en prod)", summary)
+        self.assertEqual(self.calls, [])
+
+    def test_a_flag_turned_on_in_prod_needs_all_its_tickets_validated(self):
+        self.files[("new", "clusters/_base/prod.yaml")] = PROD.format(enabled="[budget-tracking]", tag="1.1.0")
+        tickets = [status("MAIR-20", ("REC-7", "Prêt")), status("MAIR-21", ("REC-8", "Staging"))]
+        code, summary, log = self.run_gate(["feat: MAIR-20 budget"], tickets, exception="ne couvre pas les flags")
+        self.assertEqual(code, 1)
+        self.assertIn("flag `budget-tracking` activé en prod mais pas validé : MAIR-21 (REC-8 : Staging)", summary)
+        tickets[1] = status("MAIR-21", ("REC-8", "En prod"))
+        code, _, _ = self.run_gate(["feat: MAIR-20 budget"], tickets)
+        self.assertEqual(code, 0)
+
+    def test_an_unknown_flag_in_the_prod_list_is_refused(self):
+        self.files[("new", "clusters/_base/prod.yaml")] = PROD.format(enabled="[ghost]", tag="1.1.0")
+        code, summary, _ = self.run_gate(["chore: MAIR-1 x"], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`ghost` of the prod list is not declared", summary)
+
+
+class RegistryTest(unittest.TestCase):
+    def test_registry(self):
+        registry = recette.load_registry(REGISTRY)
+        self.assertEqual(registry["budget-tracking"]["tickets"], ["MAIR-20", "MAIR-21"])
+        self.assertEqual(recette.load_registry("features: {}"), {})
+
+    def test_bad_registries(self):
+        for text in ["features: {mair-12: {description: x, tickets: [MAIR-12]}}",
+                     "features: {Budget: {description: x, tickets: [MAIR-12]}}",
+                     "features: {budget: {description: x, tickets: []}}",
+                     "features: {budget: {description: x, tickets: [REC-1]}}",
+                     "features: {budget: {tickets: [MAIR-1]}}",
+                     "features: {budget: {description: x, tickets: [MAIR-1], prod: true}}",
+                     "features: [budget]"]:
+            with self.assertRaises(recette.Refused, msg=text):
+                recette.load_registry(text)
+
+    def test_the_repository_registry_and_prod_list_are_consistent(self):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(recette.main(["check-features"]), 0)
+
+    def test_write_prod_list_keeps_the_rest_of_the_file(self):
+        text = PROD.format(enabled="[]", tag="1.0.0")
+        written = recette.write_prod_list(text, ["b-flag", "a-flag"])
+        self.assertIn("    enabled: [a-flag, b-flag]\n    # END", written)
+        self.assertEqual(written.replace("[a-flag, b-flag]", "[]"), text)
+        with self.assertRaises(recette.Refused):
+            recette.write_prod_list("global: {}", [])
+
+    def test_prod_never_turns_every_flag_on(self):
+        with self.assertRaises(recette.Refused):
+            recette.prod_flags({"global": {"features": {"all": True}}})
+
+
+class ComputeTest(unittest.TestCase):
+    def test_only_fully_validated_flags_are_turned_on(self):
+        registry = recette.load_registry("""
+features:
+  budget-tracking: {description: a, tickets: [MAIR-20, MAIR-21]}
+  reactions: {description: b, tickets: [MAIR-30]}
+  milestones: {description: c, tickets: [MAIR-40]}
+""")
+        statuses = {"MAIR-20": status("MAIR-20", ("REC-1", "Prêt")), "MAIR-21": status("MAIR-21", ("REC-2", "En prod")),
+                    "MAIR-30": status("MAIR-30", ("REC-3", "A tester")), "MAIR-40": status("MAIR-40", ("REC-4", "En prod"))}
+        enabled, done, pending = recette.compute(registry, statuses)
+        self.assertEqual(enabled, ["budget-tracking", "milestones"])
+        self.assertEqual(done, ["milestones"])
+        self.assertEqual(pending, {"reactions": ["MAIR-30"]})
+        text = recette.render_compute(enabled, done, pending, statuses, [])
+        self.assertIn("`[budget-tracking, milestones]`", text)
+        self.assertIn("retirer ces flags du code", text)
+
+    def test_compute_features_writes_the_prod_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry, values = os.path.join(tmp, "features.yaml"), os.path.join(tmp, "prod.yaml")
+            Path(registry).write_text(REGISTRY)
+            Path(values).write_text(PROD.format(enabled="[]", tag="1.0.0"))
+            orig = recette.REGISTRY, recette.PROD_VALUES, dict(os.environ)
+            recette.REGISTRY, recette.PROD_VALUES = registry, values
+            os.environ["N8N_WEBHOOK_SECRET"] = "secret-de-test"
+            post = lambda url, secret, payload: {"tickets": [
+                status("MAIR-20", ("REC-1", "Prêt")), status("MAIR-21", ("REC-2", "Prêt"))]}
+            try:
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(recette.main(["compute-features", "--write"], post=post), 0)
+            finally:
+                recette.REGISTRY, recette.PROD_VALUES = orig[0], orig[1]
+                os.environ.clear()
+                os.environ.update(orig[2])
+            self.assertIn("enabled: [budget-tracking]", Path(values).read_text())
+
+
+class SyncSummaryTest(unittest.TestCase):
+    def test_the_sync_lists_what_prod_got_without_validation(self):
+        moves = [{"image": "mairie360-api", "repo": "Mairie360_API", "old": "1.0.0", "new": "1.1.0",
+                  "keys": ["MAIR-10"], "truncated": False}]
+        answer = {"plan": [], "moved": [], "unvalidated": [{"rec": "REC-5", "status": "Staging", "dev": ["MAIR-10"]}]}
+        text = sync.render_summary("prod", moves, [], answer, None)
+        self.assertIn("Livrés en prod sans validation de recette (laissés en place) : REC-5 (Staging : MAIR-10)", text)
+
+    def test_commit_types_per_key(self):
+        self.assertEqual(sync.key_types(["feat(api)!: MAIR-1 x", "chore: MAIR-1 and MAIR-2", "Revert MAIR-3"]),
+                         {"MAIR-1": ["chore", "feat"], "MAIR-2": ["chore"], "MAIR-3": ["unknown"]})
+
+
+if __name__ == "__main__":
+    unittest.main()

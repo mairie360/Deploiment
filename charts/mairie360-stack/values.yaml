@@ -201,6 +201,21 @@ global:
       # auth-api alone. scripts/verify.sh step 5b checks the same list.
       instances: ["core-api", "auth-api"]
 
+  # Feature flags (MAIR-1460, epic MAIR-1457): every API, BFF and front gets
+  # FEATURE_FLAGS, read once at startup. `*` enables every flag, a list
+  # enables those names only, an empty value disables them all (the default:
+  # a flag nobody configured is off). The flags and their tickets are declared
+  # in features.yaml at the root of this repo (scripts/recette.py).
+  #   - dev and staging set `all: true`;
+  #   - prod lists the flags whose tickets all passed the acceptance (REC
+  #     « Prêt » or « En prod »), computed by `scripts/recette.py
+  #     compute-features` and refused by the Promote gate otherwise.
+  features:
+    all: false
+    enabled: []
+    # Set on the prod instances: `all: true` there fails the render.
+    allForbidden: false
+
   # Authentication material shared by the authentication API and the
   # single business API of the merged platform. Both get the same
   # TOTP_ENCRYPTION_KEY and WebAuthn relying party (the second factors and

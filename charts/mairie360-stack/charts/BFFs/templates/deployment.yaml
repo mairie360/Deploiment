@@ -51,6 +51,7 @@ spec:
               containerPort: {{ $port }}
           env:
             {{- include "bffs.commonEnv" $ctx | nindent 12 }}
+            {{- include "mairie360.featureFlagsEnv" $ | nindent 12 }}
             - name: PORT
               value: {{ $port | quote }}
             {{- with $bffConfig.env }}

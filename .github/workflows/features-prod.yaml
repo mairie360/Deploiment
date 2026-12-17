@@ -1,0 +1,39 @@
+name: Prod feature flags
+
+# Computes the feature flags prod may turn on (MAIR-1460, epic MAIR-1457): the flags of
+# features.yaml whose tickets are all « Prêt » or « En prod » on the REC board, read through the
+# n8n workflow « Recette Jira : synchro des promotions Deploiment » (status mode, read-only).
+# The job summary shows the list and the patch of clusters/_base/prod.yaml; commit it on main
+# (scripts/recette.py compute-features --write does the same locally), then promote: the
+# Promote gate checks the list again before prod moves. docs/en/feature-flags.md.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compute:
+    name: Compute the prod list
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Flags validated by the acceptance
+        env:
+          N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
+        run: |
+          set -euo pipefail
+          ./scripts/recette.py compute-features --write --summary "$GITHUB_STEP_SUMMARY"
+          {
+            echo
+            echo "Patch to commit on main:"
+            echo '```diff'
+            git diff -- clusters/_base/prod.yaml
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

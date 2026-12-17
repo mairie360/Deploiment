@@ -276,3 +276,21 @@ passwords sealed (scripts/seal-secrets.sh).
 {{- define "mairie360.maintenanceRoles" -}}
 {{- if ((.Values.global).database).maintenanceRoles }}true{{ end -}}
 {{- end -}}
+
+{{/*
+FEATURE_FLAGS (MAIR-1460, epic MAIR-1457) of every API, BFF and front, from
+global.features: `*` with `all: true` (dev, staging), else the comma-separated
+names of `enabled` (prod: the flags whose tickets all passed the acceptance,
+scripts/recette.py), empty when nothing is configured, which turns every flag
+off (API_lib, bffs_lib and the fronts read it once at startup). The values are
+checked once by templates/feature-flags.yaml. Takes the root context of any chart.
+*/}}
+{{- define "mairie360.featureFlags" -}}
+{{- $f := ((.Values.global | default dict).features | default dict) -}}
+{{- if $f.all -}}*{{- else -}}{{ $f.enabled | default list | uniq | sortAlpha | join "," }}{{- end -}}
+{{- end -}}
+
+{{- define "mairie360.featureFlagsEnv" -}}
+- name: FEATURE_FLAGS
+  value: {{ include "mairie360.featureFlags" . | quote }}
+{{- end -}}

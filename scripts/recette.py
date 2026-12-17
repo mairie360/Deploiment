@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+"""Keep prod aligned with the acceptance (REC board): Promote gate and prod feature flags.
+
+Epic MAIR-1457. Images are built once and promoted, so the code of a ticket still under
+acceptance reaches prod with the promotion that carries it. Two safeguards:
+
+  gate (MAIR-1459, job `recette` of Promote, target prod): lists the MAIR tickets the
+      promotion delivers (the commits behind every image tag that moves between the current
+      `prod` and the promoted commit, like scripts/jira-recette-sync.py) and asks n8n their
+      REC status (workflow "Recette Jira : synchro des promotions Deploiment", `mode: status`,
+      read-only). Refused while a delivered ticket is neither « Prêt » nor « En prod » (a
+      ticket not moved to REC yet counts as not validated), unless:
+        - every commit naming it is `ci`, `test`, `docs` or `chore`;
+        - it carries the label `hors-recette` (on the MAIR ticket or its REC ticket);
+        - it belongs to a flag of features.yaml that prod keeps off.
+      An exception given with its reason (`--exception`) turns those refusals into a warning.
+      Also refused, exception or not: a flag of the prod list (global.features.enabled of
+      clusters/_base/prod.yaml) unknown to features.yaml or whose tickets are not all « Prêt »
+      or « En prod » (MAIR-1460), and n8n or Jira unreachable.
+
+  check-features (CI, offline): features.yaml is well formed and the prod list only names
+      flags it declares.
+
+  compute-features (MAIR-1460): the flags of features.yaml whose tickets are all « Prêt » or
+      « En prod », i.e. the prod list; `--write` puts it between the markers of
+      clusters/_base/prod.yaml (commit it on main, then promote).
+
+    scripts/recette.py gate --current <sha> --promoted <sha> [--exception <why>]
+                            [--run-url <url>] [--summary <file>]
+    scripts/recette.py check-features
+    scripts/recette.py compute-features [--write] [--summary <file>]
+
+Environment: GH_TOKEN / GITHUB_TOKEN (compares of the public service repositories),
+N8N_WEBHOOK_SECRET (required as soon as a status must be read), N8N_RECETTE_URL (default the
+production webhook of scripts/jira-recette-sync.py).
+Exit 0 (allowed) / 1 (refused, or n8n / Jira / GitHub unreachable) / 2 (usage or files error).
+"""
+import argparse
+import importlib.util
+import os
+import re
+import sys
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REGISTRY = os.path.join(ROOT, "features.yaml")
+PROD_VALUES = os.path.join(ROOT, "clusters", "_base", "prod.yaml")
+
+_spec = importlib.util.spec_from_file_location("jira_recette_sync", os.path.join(ROOT, "scripts", "jira-recette-sync.py"))
+sync = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sync)
+
+FLAG_NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+TICKET_AS_NAME = re.compile(r"^mair-\d+$")
+TICKET = re.compile(r"^MAIR-\d+$")
+# Commit types that never change what a user sees (MAIR-1459).
+EXEMPT_TYPES = {"ci", "test", "docs", "chore"}
+EXEMPT_LABEL = "hors-recette"
+VALIDATED = {"Prêt", "En prod"}
+BEGIN = "# BEGIN features.enabled (scripts/recette.py)"
+END = "# END features.enabled"
+
+
+class Refused(Exception):
+    """A file this script reads is unusable."""
+
+
+def num(key):
+    return int(key.split("-")[1])
+
+
+# ------------------------------------------------------------------ registry
+
+def load_registry(text):
+    """{flag: {description, tickets}} of features.yaml; Refused listing every problem."""
+    try:
+        data = yaml.safe_load(text) or {}
+    except yaml.YAMLError as exc:
+        raise Refused("features.yaml: {}".format(exc))
+    features = data.get("features") if isinstance(data, dict) else None
+    if features is None:
+        features = {}
+    if not isinstance(features, dict):
+        raise Refused("features.yaml: `features` must be a mapping of flag names")
+    problems = []
+    registry = {}
+    for name, entry in features.items():
+        name = str(name)
+        if not FLAG_NAME.match(name) or TICKET_AS_NAME.match(name):
+            problems.append("{!r}: a flag is named after its feature, in kebab case, never a ticket".format(name))
+            continue
+        if not isinstance(entry, dict):
+            problems.append("{}: expected `description` and `tickets`".format(name))
+            continue
+        unknown = set(entry) - {"description", "tickets"}
+        if unknown:
+            problems.append("{}: unknown keys {}".format(name, ", ".join(sorted(unknown))))
+        description = entry.get("description")
+        if not isinstance(description, str) or not description.strip():
+            problems.append("{}: `description` is required".format(name))
+        tickets = entry.get("tickets")
+        if not isinstance(tickets, list) or not tickets:
+            problems.append("{}: `tickets` lists the MAIR tickets of the feature".format(name))
+            continue
+        bad = [t for t in tickets if not isinstance(t, str) or not TICKET.match(t)]
+        if bad:
+            problems.append("{}: not MAIR keys: {}".format(name, ", ".join(map(str, bad))))
+            continue
+        registry[name] = {"description": description, "tickets": sorted(set(tickets), key=num)}
+    if problems:
+        raise Refused("features.yaml:\n  - " + "\n  - ".join(problems))
+    return registry
+
+
+def prod_flags(values):
+    """global.features.enabled of the prod values (a list of names)."""
+    features = ((values or {}).get("global") or {}).get("features") or {}
+    if features.get("all"):
+        raise Refused("global.features.all is set for prod: prod only lists validated flags")
+    enabled = features.get("enabled") or []
+    if not isinstance(enabled, list):
+        raise Refused("global.features.enabled must be a list")
+    return [str(name) for name in enabled]
+
+
+def check_prod_list(registry, enabled):
+    """Problems of the prod list against the registry."""
+    problems = []
+    for name in enabled:
+        if name not in registry:
+            problems.append("flag `{}` of the prod list is not declared in features.yaml".format(name))
+    if len(set(enabled)) != len(enabled):
+        problems.append("the prod list names a flag twice")
+    return problems
+
+
+def write_prod_list(text, enabled):
+    """clusters/_base/prod.yaml with the list between its markers replaced."""
+    pattern = re.compile(r"^(?P<indent>[ \t]*){}\n(?P<body>.*?)^[ \t]*{}$".format(re.escape(BEGIN), re.escape(END)),
+                         re.M | re.S)
+    matches = list(pattern.finditer(text))
+    if len(matches) != 1:
+        raise Refused("clusters/_base/prod.yaml: expected one `{}` ... `{}` block".format(BEGIN, END))
+    indent = matches[0].group("indent")
+    body = "{}enabled: [{}]\n".format(indent, ", ".join(sorted(enabled)))
+    start, end = matches[0].span("body")
+    return text[:start] + body + text[end:]
+
+
+# ------------------------------------------------------------------ statuses
+
+def read_statuses(keys, post, after="", run_url=""):
+    """{MAIR key: {found, labels, rec: [{key, status, labels}]}} from n8n's status mode.
+
+    The call carries dry_run too, so an older workflow that ignores `mode` moves nothing; its
+    answer has no `tickets` and is refused.
+    """
+    if not keys:
+        return {}
+    secret = os.environ.get("N8N_WEBHOOK_SECRET")
+    if not secret:
+        raise sync.Error("N8N_WEBHOOK_SECRET is not set: the REC statuses cannot be read")
+    payload = {"env": "prod", "mode": "status", "keys": sorted(set(keys), key=num),
+               "after": after, "run_url": run_url, "dry_run": True}
+    answer = post(os.environ.get("N8N_RECETTE_URL") or sync.DEFAULT_N8N_URL, secret, payload)
+    tickets = answer.get("tickets") if isinstance(answer, dict) else None
+    if not isinstance(tickets, list):
+        raise sync.Error("n8n answered without `tickets`: publish the version of the workflow "
+                         "« Recette Jira : synchro des promotions Deploiment » that has the status mode")
+    statuses = {t.get("key"): t for t in tickets if isinstance(t, dict) and t.get("key")}
+    missing = sorted(set(keys) - set(statuses), key=num)
+    if missing:
+        raise sync.Error("n8n did not answer for " + ", ".join(missing))
+    return statuses
+
+
+def live_rec(status):
+    """REC tickets of a key, the `obsolete` ones left out."""
+    return [r for r in (status or {}).get("rec") or [] if "obsolete" not in (r.get("labels") or [])]
+
+
+def is_validated(status):
+    """Every (non obsolete) REC ticket of the key is « Prêt » or « En prod », and there is one."""
+    rec = live_rec(status)
+    return bool(rec) and all(r.get("status") in VALIDATED for r in rec)
+
+
+def is_hors_recette(status):
+    status = status or {}
+    labels = set(status.get("labels") or [])
+    for rec in status.get("rec") or []:
+        labels.update(rec.get("labels") or [])
+    return EXEMPT_LABEL in labels
+
+
+def describe(status):
+    """What the acceptance knows of a key, for the summary."""
+    if not status or not status.get("found"):
+        return "ticket introuvable dans Jira"
+    rec = live_rec(status)
+    if not rec:
+        return "pas de ticket de recette (REC)"
+    return ", ".join("{} : {}".format(r.get("key"), r.get("status") or "?") for r in rec)
+
+
+# ------------------------------------------------------------------ gate
+
+def delivered(moves):
+    """{MAIR key: set of commit types} over every move."""
+    types = {}
+    for move in moves:
+        for key, found in (move.get("types") or {}).items():
+            types.setdefault(key, set()).update(found)
+        for key in move.get("keys") or []:
+            types.setdefault(key, set())
+    return types
+
+
+def flag_of(registry):
+    """{MAIR key: [flags]} of the registry."""
+    flags = {}
+    for name, entry in registry.items():
+        for key in entry["tickets"]:
+            flags.setdefault(key, []).append(name)
+    return flags
+
+
+def keys_to_read(types, registry, enabled):
+    """The keys whose REC status the gate needs."""
+    flags = flag_of(registry)
+    keys = set()
+    for key, found in types.items():
+        if found and found <= EXEMPT_TYPES:
+            continue
+        if flags.get(key) and not set(flags[key]) & set(enabled):
+            continue  # its code is dark in prod
+        keys.add(key)
+    for name in enabled:
+        keys.update((registry.get(name) or {}).get("tickets") or [])
+    return keys
+
+
+def decide(types, registry, enabled, statuses):
+    """(rows, blocking, bad_flags): one row per delivered key, the blocking keys, the problems
+    of the prod list."""
+    flags = flag_of(registry)
+    rows, blocking = [], []
+    for key in sorted(types, key=num):
+        found = types[key]
+        status = statuses.get(key)
+        on = [f for f in flags.get(key, []) if f in enabled]
+        if found and found <= EXEMPT_TYPES:
+            decision = "exempté (commits {})".format(", ".join(sorted(found)))
+        elif flags.get(key) and not on:
+            decision = "derrière le flag {} (désactivé en prod)".format(", ".join("`{}`".format(f) for f in flags[key]))
+        elif is_validated(status):
+            decision = "validé"
+        elif is_hors_recette(status):
+            decision = "exempté (label `{}`)".format(EXEMPT_LABEL)
+        else:
+            decision = "**bloquant**"
+            blocking.append(key)
+        rows.append((key, describe(status) if status is not None else "—", decision))
+    bad_flags = check_prod_list(registry, enabled)
+    for name in enabled:
+        tickets = (registry.get(name) or {}).get("tickets") or []
+        pending = [t for t in tickets if not is_validated(statuses.get(t))]
+        if pending:
+            bad_flags.append("flag `{}` activé en prod mais pas validé : {}".format(
+                name, ", ".join("{} ({})".format(t, describe(statuses.get(t))) for t in pending)))
+    return rows, blocking, bad_flags
+
+
+def render_gate(rows, blocking, bad_flags, exception, skipped, note=None):
+    lines = ["### Recette : tickets livrés par la promotion en prod", ""]
+    if note:
+        lines += ["> {}".format(note), ""]
+    if rows:
+        lines += ["| Ticket | Recette | Décision |", "| --- | --- | --- |"]
+        lines += ["| {} | {} | {} |".format(*row) for row in rows]
+    else:
+        lines.append("Aucun ticket MAIR dans les commits livrés.")
+    if skipped:
+        lines += ["", "Images ignorées :", ""] + ["- `{}` : {}".format(n, why) for n, why in skipped]
+    if bad_flags:
+        lines += ["", "Liste des flags de prod refusée :", ""] + ["- {}".format(p) for p in bad_flags]
+    if blocking:
+        if exception:
+            lines += ["", "> **Exception** : {} ticket(s) non validé(s) acceptés pour cette promotion. Raison : {}".format(
+                len(blocking), exception)]
+        else:
+            lines += ["", "Promotion refusée : {} n'{} ni « Prêt » ni « En prod » sur le board REC. "
+                      "Faire valider la recette, mettre le code derrière un flag, poser le label `{}` "
+                      "si le ticket n'a rien à recetter, ou relancer avec `recette_exception`.".format(
+                          ", ".join(blocking), "est" if len(blocking) == 1 else "sont", EXEMPT_LABEL)]
+    return "\n".join(lines) + "\n"
+
+
+def gate(args, github, post, read=sync.git_show):
+    try:
+        moves, skipped = sync.collect("prod", args.current, args.promoted, github, read)
+        registry = load_registry(read(args.promoted, "features.yaml") or "")
+        enabled = prod_flags(sync.values_at(args.promoted, "prod", read))
+    except (sync.UsageError, Refused) as exc:
+        print("::error title=Recette::{}".format(exc))
+        return 2
+    except sync.Error as exc:
+        print("::error title=Recette::{}".format(exc))
+        return 1
+    types = delivered(moves)
+    try:
+        statuses = read_statuses(keys_to_read(types, registry, enabled), post, args.promoted, args.run_url)
+    except sync.Error as exc:
+        # Jira or n8n down: nothing says what is validated, so nothing passes (no exception either).
+        print("::error title=Recette::{}".format(exc))
+        args.write(render_gate([(k, "—", "statut inconnu") for k in sorted(types, key=num)], [], [], None, skipped,
+                               "Statuts REC illisibles ({}) : promotion refusée.".format(exc)))
+        return 1
+    rows, blocking, bad_flags = decide(types, registry, enabled, statuses)
+    exception = (args.exception or "").strip()
+    args.write(render_gate(rows, blocking, bad_flags, exception, skipped))
+    for problem in bad_flags:
+        print("::error title=Recette::{}".format(problem))
+    if blocking:
+        level = "warning" if exception else "error"
+        print("::{} title=Recette::tickets livrés non validés : {}".format(level, ", ".join(blocking)))
+    if bad_flags or (blocking and not exception):
+        return 1
+    return 0
+
+
+# ------------------------------------------------------------------ flags
+
+def compute(registry, statuses):
+    """(enabled, done, pending): flags to turn on, flags whose tickets are all « En prod »
+    (remove them from the code and the registry), and the others with their tickets."""
+    enabled, done, pending = [], [], {}
+    for name in sorted(registry):
+        tickets = registry[name]["tickets"]
+        if all(is_validated(statuses.get(t)) for t in tickets):
+            enabled.append(name)
+            if all(r.get("status") == "En prod" for t in tickets for r in live_rec(statuses.get(t))):
+                done.append(name)
+        else:
+            pending[name] = [t for t in tickets if not is_validated(statuses.get(t))]
+    return enabled, done, pending
+
+
+def render_compute(enabled, done, pending, statuses, current):
+    lines = ["### Flags de prod", "", "Liste calculée : `[{}]`{}".format(
+        ", ".join(enabled), "" if enabled != current else " (inchangée)"), ""]
+    if enabled != current:
+        lines += ["Liste actuelle : `[{}]`".format(", ".join(current)), ""]
+    if pending:
+        lines += ["Désactivés (recette en cours) :", ""] + [
+            "- `{}` : {}".format(name, ", ".join("{} ({})".format(t, describe(statuses.get(t))) for t in tickets))
+            for name, tickets in pending.items()]
+    if done:
+        lines += ["", "Tous les tickets sont « En prod » : retirer ces flags du code et de features.yaml : "
+                  + ", ".join("`{}`".format(n) for n in done)]
+    return "\n".join(lines) + "\n"
+
+
+def read_file(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError as exc:
+        raise Refused(str(exc))
+
+
+def check_features(args):
+    try:
+        registry = load_registry(read_file(REGISTRY))
+        text = read_file(PROD_VALUES)
+        enabled = prod_flags(yaml.safe_load(text))
+        write_prod_list(text, enabled)  # the markers are there, once
+    except Refused as exc:
+        print("::error title=features.yaml::{}".format(exc))
+        return 2
+    problems = check_prod_list(registry, enabled)
+    for problem in problems:
+        print("::error title=features.yaml::{}".format(problem))
+    if not problems:
+        print("features.yaml: {} flag(s), prod turns on [{}]".format(len(registry), ", ".join(enabled)))
+    return 1 if problems else 0
+
+
+def compute_features(args, post):
+    try:
+        registry = load_registry(read_file(REGISTRY))
+        text = read_file(PROD_VALUES)
+        current = prod_flags(yaml.safe_load(text))
+    except Refused as exc:
+        print("::error title=features.yaml::{}".format(exc))
+        return 2
+    keys = {t for entry in registry.values() for t in entry["tickets"]}
+    try:
+        statuses = read_statuses(keys, post)
+    except sync.Error as exc:
+        print("::error title=Flags de prod::{}".format(exc))
+        return 1
+    enabled, done, pending = compute(registry, statuses)
+    args.write(render_compute(enabled, done, pending, statuses, sorted(current)))
+    if args.write_values and enabled != sorted(current):
+        with open(PROD_VALUES, "w", encoding="utf-8") as f:
+            f.write(write_prod_list(text, enabled))
+        print("clusters/_base/prod.yaml updated: commit it on main, then promote.")
+    return 0
+
+
+def main(argv=None, post=sync.send_to_n8n, github=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    g = sub.add_parser("gate", help="refuse a prod promotion delivering tickets not validated")
+    g.add_argument("--current", required=True, help="commit of `prod` before the promotion")
+    g.add_argument("--promoted", required=True, help="commit `prod` moves to")
+    g.add_argument("--exception", default="", help="why non validated tickets are accepted this time")
+    g.add_argument("--run-url", default="")
+    g.add_argument("--summary")
+    sub.add_parser("check-features", help="features.yaml and the prod list are consistent (offline)")
+    c = sub.add_parser("compute-features", help="flags whose tickets all passed the acceptance")
+    c.add_argument("--write", dest="write_values", action="store_true", help="update clusters/_base/prod.yaml")
+    c.add_argument("--summary")
+    args = parser.parse_args(argv)
+
+    def write(text):
+        sys.stdout.write(text)
+        if getattr(args, "summary", None):
+            with open(args.summary, "a", encoding="utf-8") as f:
+                f.write(text)
+
+    args.write = write
+    if args.command == "check-features":
+        return check_features(args)
+    if args.command == "compute-features":
+        return compute_features(args, post)
+    if not args.current or sync.NULL_SHA.match(args.current):
+        write("### Recette\n\nPas de commit `prod` précédent : rien à comparer.\n")
+        return 0
+    github = github or sync.GitHub(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"))
+    return gate(args, github, post)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
