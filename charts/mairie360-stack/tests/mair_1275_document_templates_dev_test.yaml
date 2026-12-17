@@ -1,0 +1,19 @@
+suite: document templates of mairie360-api on dev (MAIR-1275)
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+templates: [charts/APIs/templates/deployment.yaml]
+tests:
+  - it: the bucket follows global.templatesBucket and the key is optional
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+    set:
+      global.templatesBucket: mairie360-templates-dev
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DOCUMENT_TEMPLATES_BUCKET, value: mairie360-templates-dev }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DOCUMENT_TEMPLATES_ACCESS_KEY
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-app-secrets, key: TEMPLATES_S3_ACCESS_KEY, optional: true }

@@ -41,6 +41,7 @@
         },
         "observability": {},
         "secrets": {},
+        "templatesBucket": {},
         "trustedProxyCIDRs": {},
         "unsealedInstances": {}
       }
