@@ -132,7 +132,7 @@ ingress:
 # the working set measured on the running instance (crictl stats, 2026-09-28):
 # fronts 40-55 MiB, BFFs 26-50 MiB, APIs ~5 MiB, Postgres 40 MiB, Redis 6 MiB.
 # Requests are about the idle usage, limits leave 3-4x for startup and peaks.
-# The chart defaults (256-512 MiB limits) stay as is for staging and prod.
+# Staging takes the same sizing (MAIR-1431); the chart defaults (256-512 MiB limits) stay for prod.
 database:
   image:
     tag: "4.2.0-dev.22"
