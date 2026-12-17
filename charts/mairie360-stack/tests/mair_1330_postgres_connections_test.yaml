@@ -33,17 +33,17 @@ tests:
           path: spec.template.spec.containers[0].resources.limits.memory
           value: 384Mi
 
-  - it: MAIR-1330 staging holds its five APIs (5 x 8) plus headroom
+  - it: MAIR-1330 staging holds its two APIs (2 x 8) plus headroom, on dev's memory sizing (MAIR-1431)
     template: charts/database/templates/statefulset.yaml
     values:
       - ../../../clusters/mairie360/instances/staging/values.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
-          content: "max_connections=50"
+          content: "max_connections=30"
       - equal:
           path: spec.template.spec.containers[0].resources.limits.memory
-          value: 512Mi
+          value: 384Mi
 
   - it: MAIR-1330 prod holds its five APIs (5 x 8) plus headroom, memory limit unchanged
     template: charts/database/templates/statefulset.yaml
