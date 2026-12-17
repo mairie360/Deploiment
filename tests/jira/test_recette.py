@@ -276,6 +276,10 @@ class RegistryTest(unittest.TestCase):
             self.assertEqual(recette.instance_overrides(pattern), [])
             prod.joinpath("values.yaml").write_text("global:\n  features:\n    enabled: [budget-tracking]\n")
             self.assertEqual(len(recette.instance_overrides(pattern)), 1)
+            # secrets.yaml is layered last by the instances AppSet: it cannot override the list either.
+            prod.joinpath("values.yaml").write_text("global:\n  domain: example.org\n")
+            prod.joinpath("secrets.yaml").write_text("global:\n  features:\n    enabled: [budget-tracking]\n")
+            self.assertEqual(len(recette.instance_overrides(pattern)), 1)
 
     def test_prod_never_turns_every_flag_on(self):
         with self.assertRaises(recette.Refused):
@@ -320,6 +324,29 @@ features:
                 os.environ.clear()
                 os.environ.update(orig[2])
             self.assertIn("enabled: [budget-tracking]", Path(values).read_text())
+
+    def test_removal_is_proposed_from_the_deployed_prod_list_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry, values = os.path.join(tmp, "features.yaml"), os.path.join(tmp, "prod.yaml")
+            Path(registry).write_text(REGISTRY)
+            # A previous --write already turned the flag on in the working tree, prod does not run it yet.
+            Path(values).write_text(PROD.format(enabled="[budget-tracking]", tag="1.0.0"))
+            orig = recette.REGISTRY, recette.PROD_VALUES, dict(os.environ)
+            recette.REGISTRY, recette.PROD_VALUES = registry, values
+            os.environ["N8N_WEBHOOK_SECRET"] = "secret-de-test"
+            post = lambda url, secret, payload: {"tickets": [
+                status("MAIR-20", ("REC-1", "En prod")), status("MAIR-21", ("REC-2", "En prod"))]}
+            try:
+                for deployed, proposed in ((lambda: [], False), (lambda: None, False),
+                                           (lambda: ["budget-tracking"], True)):
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        self.assertEqual(recette.main(["compute-features"], post=post, deployed=deployed), 0)
+                    self.assertEqual("retirer ces flags du code" in out.getvalue(), proposed)
+            finally:
+                recette.REGISTRY, recette.PROD_VALUES = orig[0], orig[1]
+                os.environ.clear()
+                os.environ.update(orig[2])
 
     def test_compute_features_keeps_the_file_when_the_markers_are_missing(self):
         with tempfile.TemporaryDirectory() as tmp:

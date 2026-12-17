@@ -85,7 +85,8 @@ et que la liste de prod ne nomme que des flags déclarés, et qu'aucune instance
 propre `global.features` (toutes les instances de prod suivent la liste de la base) ; le chart refuse `all: true` en prod et les
 noms qui ne sont pas en kebab case ou ressemblent à un ticket. Le calcul liste aussi les flags déjà
 activés en prod dont tous les tickets sont « En prod » : les retirer du code et de `features.yaml`.
-Un flag jamais activé n'est pas proposé, car « En prod » dit seulement que l'image a été livrée.
+Un flag jamais activé n'est pas proposé, car « En prod » dit seulement que l'image a été livrée ;
+« activé en prod » se lit sur la branche `prod`, pas sur une liste calculée et pas encore promue.
 
 ### Lire un flag
 

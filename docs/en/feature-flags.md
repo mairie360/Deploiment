@@ -83,7 +83,8 @@ prod list only names declared flags, and that no prod instance sets `global.feat
 (every prod instance runs the list of the base); the chart refuses `all: true` in prod and names that are not
 kebab case or look like a ticket. The computation also lists the flags already on in prod whose
 tickets are all « En prod »: remove them from the code and from `features.yaml`. A flag never turned
-on is not proposed, since « En prod » only says the image was delivered.
+on is not proposed, since « En prod » only says the image was delivered; "on in prod" is read from
+the `prod` branch, not from a list computed and not promoted yet.
 
 ### Reading a flag
 

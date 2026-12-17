@@ -40,6 +40,7 @@ import glob
 import importlib.util
 import os
 import re
+import subprocess
 import sys
 
 import yaml
@@ -431,7 +432,7 @@ def instance_overrides(pattern=None):
     list of clusters/_base/prod.yaml, so an instance must not diverge from it."""
     found = []
     for directory in sorted(glob.glob(pattern or PROD_INSTANCES)):
-        for name in ("values.yaml", "images.yaml"):
+        for name in ("values.yaml", "images.yaml", "secrets.yaml"):  # every file the AppSet layers
             path = os.path.join(directory, name)
             if not os.path.exists(path):
                 continue
@@ -464,7 +465,29 @@ def check_features(args):
     return 1 if problems else 0
 
 
-def compute_features(args, post):
+DEPLOYED_PROD_REFS = ("origin/prod", "prod")
+
+
+def deployed_prod_flags(refs=DEPLOYED_PROD_REFS):
+    """Flags the `prod` branch turns on (what Argo CD deploys), or None when no ref is readable.
+
+    compute-features proposes removing a flag only once prod really runs it: the working tree may
+    already hold a list a previous --write produced and nobody promoted yet."""
+    for ref in refs:
+        try:
+            text = subprocess.run(
+                ["git", "-C", ROOT, "show", "{}:{}".format(ref, os.path.relpath(PROD_VALUES, ROOT))],
+                check=True, capture_output=True, text=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        try:
+            return prod_flags(yaml.safe_load(text))
+        except (Refused, yaml.YAMLError):
+            return None
+    return None
+
+
+def compute_features(args, post, deployed=deployed_prod_flags):
     try:
         registry = load_registry(read_file(REGISTRY))
         text = read_file(PROD_VALUES)
@@ -478,7 +501,10 @@ def compute_features(args, post):
     except sync.Error as exc:
         print("::error title=Flags de prod::{}".format(exc))
         return 1
-    enabled, done, pending = compute(registry, statuses, current)
+    in_prod = deployed()
+    if in_prod is None:
+        print("::warning title=Flags de prod::branche `prod` illisible : aucun flag proposé au retrait")
+    enabled, done, pending = compute(registry, statuses, in_prod or ())
     args.write(render_compute(enabled, done, pending, statuses, sorted(current)))
     if args.write_values and enabled != sorted(current):
         try:
@@ -492,7 +518,7 @@ def compute_features(args, post):
     return 0
 
 
-def main(argv=None, post=sync.send_to_n8n, github=None):
+def main(argv=None, post=sync.send_to_n8n, github=None, deployed=deployed_prod_flags):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     g = sub.add_parser("gate", help="refuse a prod promotion delivering tickets not validated")
@@ -517,7 +543,7 @@ def main(argv=None, post=sync.send_to_n8n, github=None):
     if args.command == "check-features":
         return check_features(args)
     if args.command == "compute-features":
-        return compute_features(args, post)
+        return compute_features(args, post, deployed)
     github = github or sync.GitHub(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"))
     return gate(args, github, post)
 
