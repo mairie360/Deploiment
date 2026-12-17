@@ -62,6 +62,17 @@ tests:
           path: spec.jobTemplate.spec.template.spec.containers[0].args[0]
           pattern: "INTERVAL '6 months' WHERE table_name = 'connection_logs'"
 
+  # MAIR-1427: the periods of the two tables Devops/Database purges since v4.2.0.
+  - it: writes the periods of session_security_alerts and messaging_moderation_log
+    templates: [charts/retention/templates/cronjob.yaml]
+    asserts:
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args[0]
+          pattern: "INTERVAL '1 year' WHERE table_name = 'session_security_alerts'"
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args[0]
+          pattern: "INTERVAL '3 years' WHERE table_name = 'messaging_moderation_log'"
+
   - it: refuses a malformed period or table name
     set:
       retention: { policies: { sessions: "6 months; DROP TABLE users" } }

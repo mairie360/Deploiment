@@ -194,6 +194,21 @@ class CheckComplianceTest(unittest.TestCase):
         errors = " ".join(self.run_check().errors)
         self.assertIn("global.legal.retention.connection_logs is 1 year, retention.yaml decides 2 years", errors)
 
+    def test_mair_1427_the_new_tables_must_follow_the_decisions(self):
+        # The retention CronJob and the legal pages carry the periods of the two MAIR-1427 tables.
+        self.edit("retention.yaml", 'session_security_alerts: {period: "1 year"', 'session_security_alerts: {period: "2 years"')
+        self.edit("retention.yaml", 'messaging_moderation_log: {period: "3 years"', 'messaging_moderation_log: {period: "5 years"')
+        errors = " ".join(self.run_check().errors)
+        self.assertIn("retention.policies.session_security_alerts is 1 year, retention.yaml decides 2 years", errors)
+        self.assertIn("retention.policies.messaging_moderation_log is 3 years, retention.yaml decides 5 years", errors)
+        self.assertIn("global.legal.retention.session_security_alerts is 1 year, retention.yaml decides 2 years", errors)
+        self.assertIn("global.legal.retention.messaging_moderation_log is 3 years, retention.yaml decides 5 years", errors)
+
+    def test_mair_1427_a_decided_table_without_a_period_in_the_cronjob_fails(self):
+        self.edit("retention.yaml", '  users_audit_log: {period: "10 years", validated: null}\n',
+                  '  users_audit_log: {period: "10 years", validated: null}\n  extra_table: {period: "1 year", validated: null}\n')
+        self.assertIn("retention.policies has no period for extra_table", " ".join(self.run_check().errors))
+
     def test_the_legal_pages_must_list_the_subprocessors(self):
         self.edit("subprocessors.yaml", 'purpose_fr: "envoi des e-mails', 'purpose_fr: "envoi de tous les e-mails')
         self.assertIn("global.legal.subprocessors differ", " ".join(self.run_check().errors))

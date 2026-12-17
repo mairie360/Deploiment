@@ -39,6 +39,8 @@ policies:
   connection_logs: "1 year"
   access_logs: "3 years"
   users_audit_log: "10 years"
+  session_security_alerts: "1 year"
+  messaging_moderation_log: "3 years"
 
 resources:
   requests: { memory: "64Mi", cpu: "50m" }
