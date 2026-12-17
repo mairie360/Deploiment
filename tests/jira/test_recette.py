@@ -267,6 +267,16 @@ class RegistryTest(unittest.TestCase):
         with self.assertRaises(recette.Refused):
             recette.write_prod_list("global: {}", [])
 
+    def test_a_prod_instance_cannot_override_the_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prod = Path(tmp, "org", "instances", "prod")
+            prod.mkdir(parents=True)
+            prod.joinpath("values.yaml").write_text("global:\n  domain: example.org\n")
+            pattern = str(Path(tmp, "*", "instances", "prod"))
+            self.assertEqual(recette.instance_overrides(pattern), [])
+            prod.joinpath("values.yaml").write_text("global:\n  features:\n    enabled: [budget-tracking]\n")
+            self.assertEqual(len(recette.instance_overrides(pattern)), 1)
+
     def test_prod_never_turns_every_flag_on(self):
         with self.assertRaises(recette.Refused):
             recette.prod_flags({"global": {"features": {"all": True}}})
@@ -282,9 +292,11 @@ features:
 """)
         statuses = {"MAIR-20": status("MAIR-20", ("REC-1", "Prêt")), "MAIR-21": status("MAIR-21", ("REC-2", "En prod")),
                     "MAIR-30": status("MAIR-30", ("REC-3", "A tester")), "MAIR-40": status("MAIR-40", ("REC-4", "En prod"))}
-        enabled, done, pending = recette.compute(registry, statuses)
+        enabled, done, pending = recette.compute(registry, statuses, current=["milestones"])
         self.assertEqual(enabled, ["budget-tracking", "milestones"])
         self.assertEqual(done, ["milestones"])
+        # « En prod » only says the image shipped: a flag never turned on is not proposed for removal.
+        self.assertEqual(recette.compute(registry, statuses)[1], [])
         self.assertEqual(pending, {"reactions": ["MAIR-30"]})
         text = recette.render_compute(enabled, done, pending, statuses, [])
         self.assertIn("`[budget-tracking, milestones]`", text)

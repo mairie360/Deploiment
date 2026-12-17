@@ -201,7 +201,9 @@ Docs: `docs/en|fr/feature-flags.md`.
   `# BEGIN features.enabled` / `# END features.enabled` markers, with `allForbidden: true`), nothing
   → empty (every flag off). `scripts/recette.py compute-features [--write]` (or the manual workflow
   `features-prod.yaml`) computes the prod list (flags whose tickets are all « Prêt » / « En prod »,
-  and lists the flags fully « En prod », to remove); commit it on main and promote.
+  and lists the flags already on in prod whose tickets are all « En prod », to remove); commit it on main and promote.
+  `check-features` also refuses a prod instance (`clusters/*/instances/prod/`) that sets its own
+  `global.features`: the gate only checks the list of the base.
   `scripts/recette.py check-features` runs in CI. Tests: `tests/jira/test_recette.py`,
   `charts/mairie360-stack/tests/mair_1460_feature_flags_test.yaml`. A test that layers the staging
   values over the prod base sets `global.features.allForbidden: false`, like

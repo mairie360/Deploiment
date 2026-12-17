@@ -81,8 +81,11 @@ calculer avec le workflow **Prod feature flags** (manuel, le patch est dans son 
 avec `N8N_WEBHOOK_SECRET=… scripts/recette.py compute-features --write`, la commiter sur `main`,
 puis promouvoir : la liste suit main → staging → prod comme tout changement, et la garde `recette`
 la revérifie avant que la prod avance. `scripts/recette.py check-features` (CI) vérifie le registre
-et que la liste de prod ne nomme que des flags déclarés ; le chart refuse `all: true` en prod et les
-noms qui ne sont pas en kebab case ou ressemblent à un ticket.
+et que la liste de prod ne nomme que des flags déclarés, et qu'aucune instance de prod ne pose son
+propre `global.features` (toutes les instances de prod suivent la liste de la base) ; le chart refuse `all: true` en prod et les
+noms qui ne sont pas en kebab case ou ressemblent à un ticket. Le calcul liste aussi les flags déjà
+activés en prod dont tous les tickets sont « En prod » : les retirer du code et de `features.yaml`.
+Un flag jamais activé n'est pas proposé, car « En prod » dit seulement que l'image a été livrée.
 
 ### Lire un flag
 

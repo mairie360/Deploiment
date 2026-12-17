@@ -36,6 +36,7 @@ production webhook of scripts/jira-recette-sync.py).
 Exit 0 (allowed) / 1 (refused, or n8n / Jira / GitHub unreachable) / 2 (usage or files error).
 """
 import argparse
+import glob
 import importlib.util
 import os
 import re
@@ -46,6 +47,7 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REGISTRY = os.path.join(ROOT, "features.yaml")
 PROD_VALUES = os.path.join(ROOT, "clusters", "_base", "prod.yaml")
+PROD_INSTANCES = os.path.join(ROOT, "clusters", "*", "instances", "prod")
 
 _spec = importlib.util.spec_from_file_location("jira_recette_sync", os.path.join(ROOT, "scripts", "jira-recette-sync.py"))
 sync = importlib.util.module_from_spec(_spec)
@@ -382,15 +384,19 @@ def gate(args, github, post, read=sync.git_show):
 
 # ------------------------------------------------------------------ flags
 
-def compute(registry, statuses):
-    """(enabled, done, pending): flags to turn on, flags whose tickets are all « En prod »
-    (remove them from the code and the registry), and the others with their tickets."""
+def compute(registry, statuses, current=()):
+    """(enabled, done, pending): flags to turn on, flags already on in prod whose tickets are all
+    « En prod » (remove them from the code and the registry), and the others with their tickets.
+
+    « En prod » says the image was delivered, not that the feature ran enabled: a flag is only
+    proposed for removal once the current prod list turns it on."""
     enabled, done, pending = [], [], {}
     for name in sorted(registry):
         tickets = registry[name]["tickets"]
         if all(is_validated(statuses.get(t)) for t in tickets):
             enabled.append(name)
-            if all(r.get("status") == "En prod" for t in tickets for r in live_rec(statuses.get(t))):
+            if name in current and all(
+                    r.get("status") == "En prod" for t in tickets for r in live_rec(statuses.get(t))):
                 done.append(name)
         else:
             pending[name] = [t for t in tickets if not is_validated(statuses.get(t))]
@@ -420,6 +426,23 @@ def read_file(path):
         raise Refused(str(exc))
 
 
+def instance_overrides(pattern=None):
+    """Prod instance files that set `global.features`: the gate and compute-features only check the
+    list of clusters/_base/prod.yaml, so an instance must not diverge from it."""
+    found = []
+    for directory in sorted(glob.glob(pattern or PROD_INSTANCES)):
+        for name in ("values.yaml", "images.yaml"):
+            path = os.path.join(directory, name)
+            if not os.path.exists(path):
+                continue
+            values = load_unique(read_file(path)) or {}
+            glob_values = values.get("global") if isinstance(values, dict) else None
+            if isinstance(glob_values, dict) and "features" in glob_values:
+                found.append("{} sets global.features: prod flags live in clusters/_base/prod.yaml only".format(
+                    os.path.relpath(path, ROOT)))
+    return found
+
+
 def check_features(args):
     try:
         registry = load_registry(read_file(REGISTRY))
@@ -429,7 +452,11 @@ def check_features(args):
     except Refused as exc:
         print("::error title=features.yaml::{}".format(exc))
         return 2
-    problems = check_prod_list(registry, enabled)
+    try:
+        problems = check_prod_list(registry, enabled) + instance_overrides()
+    except (Refused, yaml.YAMLError) as exc:
+        print("::error title=features.yaml::{}".format(exc))
+        return 2
     for problem in problems:
         print("::error title=features.yaml::{}".format(problem))
     if not problems:
@@ -451,7 +478,7 @@ def compute_features(args, post):
     except sync.Error as exc:
         print("::error title=Flags de prod::{}".format(exc))
         return 1
-    enabled, done, pending = compute(registry, statuses)
+    enabled, done, pending = compute(registry, statuses, current)
     args.write(render_compute(enabled, done, pending, statuses, sorted(current)))
     if args.write_values and enabled != sorted(current):
         try:
