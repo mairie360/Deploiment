@@ -220,7 +220,7 @@ APIs:
     # the single BFF (refresh, logout) and mairie360-api only.
     auth-api:
       enabled: true
-      image: { repository: ghcr.io/mairie360/auth-api, tag: "dev-6685ec5" }
+      image: { repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.35" }
       allowFrom: ["login-front", "mairie360-bff", "mairie360-api"]
       env:
         - name: PUBLIC_URL
