@@ -29,7 +29,7 @@ tests:
   - it: every API waits for Postgres before starting
     templates: [charts/APIs/templates/deployment.yaml]
     asserts:
-      - hasDocuments: { count: 2 }
+      - hasDocuments: { count: 3 }
       - equal: { path: "spec.template.spec.initContainers[0].name", value: wait-for-db }
       - equal: { path: "spec.template.spec.initContainers[0].image", value: "postgres:18.7-alpine" }
       - contains:
