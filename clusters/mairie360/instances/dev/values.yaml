@@ -99,8 +99,10 @@ global:
       elearning-bff: { enabled: false }
       # The single BFF reads no Redis: no ACL account, no REDIS_* variables.
       mairie360-bff: { port: 4009, redis: false }
-  # mairie360-api alone calls compliance-api, once compliance is on.
+  # The instance's compliance service: mairie360-api refuses to start without
+  # it (erasure of an account) and alone calls it.
   compliance:
+    enabled: true
     callers: ["mairie360-api"]
   # Every instance is sealed in secrets.yaml (auth-api and mairie360-api
   # included): no optional password left.
@@ -137,7 +139,7 @@ ingress:
 # The chart defaults (256-512 MiB limits) stay as is for staging and prod.
 database:
   image:
-    tag: "dev-8798a5b"
+    tag: "4.2.0-dev.22"
   secret:
     create: false
   persistence:
@@ -160,7 +162,7 @@ redis:
 
 liquibase:
   image:
-    tag: "dev-8798a5b"
+    tag: "4.2.0-dev.22"
   db:
     name: "mairie_db_dev"
   # Test accounts of the external attack campaigns (docs/en/external-attack-campaigns.md):
@@ -218,7 +220,7 @@ APIs:
     # the single BFF (refresh, logout) and mairie360-api only.
     auth-api:
       enabled: true
-      image: { repository: ghcr.io/mairie360/auth-api, tag: "dev-6685ec5" }
+      image: { repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.35" }
       allowFrom: ["login-front", "mairie360-bff", "mairie360-api"]
       env:
         - name: PUBLIC_URL
@@ -236,9 +238,14 @@ APIs:
           value: "Mairie360 (dev)"
     # The single business API (the modules of core, project,
     # calendar, message and elearning). Reached by the single BFF only.
+    # Permanent scan, centralized erasure and compliance journal. Its token is
+    # the COMPLIANCE_API_TOKEN of the app Secret, sealed in secrets.yaml.
+    compliance-api:
+      enabled: true
+      image: { repository: ghcr.io/mairie360/compliance-api, tag: "dev-d50144c" }
     mairie360-api:
       enabled: true
-      image: { repository: ghcr.io/mairie360/mairie360-api, tag: "dev-b51a473" }
+      image: { repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.52" }
       allowFrom: ["mairie360-bff"]
       # Five APIs in one process: the working set of the old ones added up.
       resources:
@@ -289,7 +296,7 @@ BFFs:
     mairie360-bff:
       enabled: true
       port: 4009
-      image: { repository: ghcr.io/mairie360/bff-mairie360, tag: "dev-8abf149" }
+      image: { repository: ghcr.io/mairie360/bff-mairie360, tag: "2.0.0-dev.33" }
       # A Rust binary: no NODE_* variable, and sized for what it uses
       # (a few tens of MiB) instead of the Node.js BFF profile above.
       runtime: rust
@@ -321,7 +328,7 @@ Fronts:
     login-front:
       enabled: true
       port: 5000
-      image: { repository: ghcr.io/mairie360/login-front, tag: "dev-b5d326b" }
+      image: { repository: ghcr.io/mairie360/login-front, tag: "3.0.0-dev.31" }
       # Static probe route (no page render, outside the middleware).
       probePath: /api/health
       env:
@@ -333,7 +340,7 @@ Fronts:
       enabled: true
       port: 5008
       host: app
-      image: { repository: ghcr.io/mairie360/mairie360-front, tag: "dev-2fd0c70" }
+      image: { repository: ghcr.io/mairie360/mairie360-front, tag: "2.0.0-dev.35" }
       # Static probe route (no page render, outside the middleware).
       probePath: /api/health
       env:

@@ -14,7 +14,7 @@ tests:
       - charts/BFFs/templates/deployment.yaml
       - charts/Fronts/templates/deployment.yaml
     asserts:
-      - hasDocuments: { count: 2 }
+      - hasDocuments: { count: 3 }
         template: charts/APIs/templates/deployment.yaml
       - hasDocuments: { count: 1 }
         template: charts/BFFs/templates/deployment.yaml
@@ -22,7 +22,22 @@ tests:
         template: charts/Fronts/templates/deployment.yaml
       - matchRegex:
           path: metadata.name
-          pattern: ^r-(auth-api|mairie360-api|mairie360-bff|login-front|mairie360-front)$
+          pattern: ^r-(auth-api|compliance-api|mairie360-api|mairie360-bff|login-front|mairie360-front)$
+
+  # mairie360-api 2.x refuses to start without the compliance service.
+  - it: MAIR-1476 mairie360-api gets the address and the token of compliance-api
+    templates: [charts/APIs/templates/deployment.yaml]
+    documentSelector: { path: metadata.name, value: r-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: COMPLIANCE_API_URL, value: "http://r-compliance-api:3004" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: COMPLIANCE_API_TOKEN
+            valueFrom:
+              secretKeyRef: { name: r-app-secrets, key: COMPLIANCE_API_TOKEN, optional: true }
 
   - it: auth-api alone signs the sessions
     templates: [charts/APIs/templates/deployment.yaml]
