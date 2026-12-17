@@ -43,6 +43,8 @@ spec:
         # Redémarre le pod quand la config change.
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      # MAIR-1430 (SEC-034): no Kubernetes API token in the data pods.
+      automountServiceAccountToken: false
       securityContext:
         runAsUser: 999
         runAsGroup: 999
