@@ -185,6 +185,9 @@ infrastructure gap (egress not denied by default, backups off or without bucket)
 `compliance/<org>/accepted-gaps.yaml` accepts it with its reason (none today: egress was closed by
 MAIR-1300), and on an accepted gap no prod instance has any more; every egress DNS name (`toFQDNs`)
 must belong to a declared subprocessor (`tests/gdpr_prod_test.yaml` pins backups, retention and default-deny ingress);
+the tables of `retention.yaml` follow the rows of Devops/Database `retention_policies` (`session_security_alerts` and
+`messaging_moderation_log` since MAIR-1427, Database v4.2.0: the CronJob fails on a table without a row, so an instance
+gets them once its Liquibase image has that release);
 decisions without `validated: {date, by}` are warnings
 (`--strict` makes them fail). A period changes in the decision file and in the values together.
 

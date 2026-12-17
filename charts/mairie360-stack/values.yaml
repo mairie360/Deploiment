@@ -284,7 +284,8 @@ global:
     host: { name: "", address: "" }
     # Keys of compliance/<org>/retention.yaml: technical_logs,
     # archived_accounts_anonymization and the tables (sessions,
-    # connection_logs, access_logs, users_audit_log) -> "<n> day(s)|month(s)|year(s)".
+    # connection_logs, access_logs, users_audit_log, session_security_alerts,
+    # messaging_moderation_log) -> "<n> day(s)|month(s)|year(s)".
     retention: {}
     # { name, location, purpose } of compliance/<org>/subprocessors.yaml
     # (purpose: its French `purpose_fr`).

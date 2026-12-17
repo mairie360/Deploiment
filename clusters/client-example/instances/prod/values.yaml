@@ -24,6 +24,8 @@ global:
       connection_logs: "1 year"
       access_logs: "3 years"
       users_audit_log: "10 years"
+      session_security_alerts: "1 year"
+      messaging_moderation_log: "3 years"
     serviceLevels: { rpo: "6 hours", rto: "2 hours" }
     subprocessors:
       - { name: Scaleway, location: "France (fr-par)", purpose: "hébergement des sauvegardes chiffrées de la base et des pièces jointes des formations (stockage objet)" }
