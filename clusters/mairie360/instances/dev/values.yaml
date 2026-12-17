@@ -20,10 +20,10 @@ global:
   # Legal pages (MAIR-292): identity of the mairie to complete; retention and
   # subprocessors repeat compliance/mairie360/ (scripts/check-compliance.py).
   legal:
-    mairie: { name: "", address: "", email: "" }
+    mairie: {name: "", address: "", email: ""}
     publicationDirector: ""
-    dpo: { name: "", email: "" }
-    host: { name: "", address: "" }
+    dpo: {name: "", email: ""}
+    host: {name: "", address: ""}
     retention:
       technical_logs: "1 year"
       archived_accounts_anonymization: "1 year"
@@ -31,11 +31,11 @@ global:
       connection_logs: "1 year"
       access_logs: "3 years"
       users_audit_log: "10 years"
-    serviceLevels: { rpo: "6 hours", rto: "2 hours" }
+    serviceLevels: {rpo: "6 hours", rto: "2 hours"}
     subprocessors:
-      - { name: Scaleway, location: "France (fr-par)", purpose: "hébergement des sauvegardes chiffrées de la base et des pièces jointes des formations (stockage objet)" }
-      - { name: Scaleway Cockpit, location: "France (fr-par)", purpose: "traces techniques des APIs lorsque l'observabilité est activée (sans contenu des requêtes)" }
-      - { name: Resend, location: "European Union (eu-west-1)", purpose: "envoi des e-mails de la plateforme (réinitialisation du mot de passe, invitation)" }
+    - {name: Scaleway, location: "France (fr-par)", purpose: "hébergement des sauvegardes chiffrées de la base et des pièces jointes des formations (stockage objet)"}
+    - {name: Scaleway Cockpit, location: "France (fr-par)", purpose: "traces techniques des APIs lorsque l'observabilité est activée (sans contenu des requêtes)"}
+    - {name: Resend, location: "European Union (eu-west-1)", purpose: "envoi des e-mails de la plateforme (réinitialisation du mot de passe, invitation)"}
   domain: "dev.mairie360-eip.fr"
   # Session tokens signed by core-api alone (MAIR-680, audit A1). TODO
   # (after scripts/seal-secrets.sh, or ansible playbooks/secrets.yml, sealed
@@ -75,30 +75,29 @@ global:
   observability:
     enabled: true
     apis: ["auth-api", "mairie360-api"]
-
   # Cut over to the merged platform (docs/en/merged-platform.md): only its
   # services are declared. The old ones, which the chart declares by default,
   # are retired (enabled: false): neither a Redis account nor a URL.
   apis:
     instances:
-      core-api: { enabled: false }
-      project-api: { enabled: false }
-      calendar-api: { enabled: false }
-      message-api: { enabled: false }
-      elearning-api: { enabled: false }
-      auth-api:      { port: 3007 }
-      mairie360-api: { port: 3000 }
+      core-api: {enabled: false}
+      project-api: {enabled: false}
+      calendar-api: {enabled: false}
+      message-api: {enabled: false}
+      elearning-api: {enabled: false}
+      auth-api: {port: 3007}
+      mairie360-api: {port: 3000}
   bffs:
     instances:
-      user-bff: { enabled: false }
-      project-bff: { enabled: false }
-      calendar-bff: { enabled: false }
-      message-bff: { enabled: false }
-      dashboard-bff: { enabled: false }
-      settings-bff: { enabled: false }
-      elearning-bff: { enabled: false }
+      user-bff: {enabled: false}
+      project-bff: {enabled: false}
+      calendar-bff: {enabled: false}
+      message-bff: {enabled: false}
+      dashboard-bff: {enabled: false}
+      settings-bff: {enabled: false}
+      elearning-bff: {enabled: false}
       # The single BFF reads no Redis: no ACL account, no REDIS_* variables.
-      mairie360-bff: { port: 4009, redis: false }
+      mairie360-bff: {port: 4009, redis: false}
   # The instance's compliance service: mairie360-api refuses to start without
   # it (erasure of an account) and alone calls it.
   compliance:
@@ -107,12 +106,10 @@ global:
   # Every instance is sealed in secrets.yaml (auth-api and mairie360-api
   # included): no optional password left.
   unsealedInstances: []
-
 # Secrets fournis par SealedSecret (secrets.yaml, généré par
 # scripts/seal-secrets.sh mairie360 dev). Jamais de valeur en clair ici.
 secrets:
   create: false
-
 ingress:
   enabled: true
   clusterIssuer: "letsencrypt-prod"
@@ -131,7 +128,6 @@ ingress:
     settings: app
     elearning: app
     admin: app
-
 # Memory sizing (dev, 4 GB machine, no headroom). Every value below is set from
 # the working set measured on the running instance (crictl stats, 2026-09-28):
 # fronts 40-55 MiB, BFFs 26-50 MiB, APIs ~5 MiB, Postgres 40 MiB, Redis 6 MiB.
@@ -140,36 +136,35 @@ ingress:
 database:
   image:
     tag: "4.2.0-dev.22"
+    repository: ghcr.io/mairie360/database
   secret:
     create: false
   persistence:
     size: "5Gi"
     storageClass: "local-path"
   resources:
-    requests: { memory: "96Mi", cpu: "100m" }
-    limits:   { memory: "384Mi", cpu: "1000m" }
+    requests: {memory: "96Mi", cpu: "100m"}
+    limits: {memory: "384Mi", cpu: "1000m"}
   # auth-api + mairie360-api, 5 pool connections each, + ~10 for Liquibase,
   # backups, restore test, exporter and superuser slots.
   postgresql:
     maxConnections: 20
-
 redis:
   secret:
     create: false
   resources:
-    requests: { memory: "32Mi", cpu: "50m" }
-    limits:   { memory: "192Mi", cpu: "500m" }
-
+    requests: {memory: "32Mi", cpu: "50m"}
+    limits: {memory: "192Mi", cpu: "500m"}
 liquibase:
   image:
     tag: "4.2.0-dev.22"
+    repository: ghcr.io/mairie360/liquibase-migrations
   db:
     name: "mairie_db_dev"
   # Test accounts of the external attack campaigns (docs/en/external-attack-campaigns.md):
   # TEST_ACCOUNTS_PASSWORD sealed by scripts/seal-secrets.sh.
   testAccounts:
     enabled: true
-
 # Off-machine encrypted Postgres backups (MAIR-119/MAIR-231,
 # charts/backup/README.md). Needs the bucket below to exist and
 # <release>-backup-secret sealed (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
@@ -191,7 +186,6 @@ backup:
     # Versioned, COMPLIANCE-locked 30 days, created by mairie360/Infra (MAIR-618).
     bucket: "mairie360-backups-dev"
     region: "fr-par"
-
 # MAIR-620: push URLs of this instance's Cockpit data sources, from
 #   scripts/tf.sh orgs/mairie360 output -json instances | jq '.dev.cockpit_endpoints'
 # in mairie360/Infra. Not secret.
@@ -201,11 +195,10 @@ observability:
   cockpit:
     metricsEndpoint: "https://16cb3a89-241f-4ff2-b039-0bd5def28da2.metrics.cockpit.fr-par.scw.cloud/otlp/v1/metrics"
     tracesEndpoint: "https://b5c3564a-5e39-4aad-afda-aa88489980be.traces.cockpit.fr-par.scw.cloud/otlp/v1/traces"
-
 APIs:
   resources:
-    requests: { memory: "24Mi", cpu: "50m" }
-    limits:   { memory: "192Mi", cpu: "500m" }
+    requests: {memory: "24Mi", cpu: "50m"}
+    limits: {memory: "192Mi", cpu: "500m"}
   # MAIR-565: light traffic; one connection stays open so the first request
   # after a pause does not reconnect.
   dbPool:
@@ -220,75 +213,75 @@ APIs:
     # the single BFF (refresh, logout) and mairie360-api only.
     auth-api:
       enabled: true
-      image: { repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.35" }
+      image: {repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.35"}
       allowFrom: ["login-front", "mairie360-bff", "mairie360-api"]
       env:
-        - name: PUBLIC_URL
-          value: "https://login.dev.mairie360-eip.fr"
-        - name: ADMIN_PUBLIC_URL
-          value: "https://admin.dev.mairie360-eip.fr"
-        - name: RESEND_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: "{{ .Release.Name }}-app-secrets"
-              key: SMTP_PASSWORD
-        - name: EMAIL_DOMAIN
-          value: "mairie360-eip.fr"
-        - name: EMAIL_SENDER_NAME
-          value: "Mairie360 (dev)"
+      - name: PUBLIC_URL
+        value: "https://login.dev.mairie360-eip.fr"
+      - name: ADMIN_PUBLIC_URL
+        value: "https://admin.dev.mairie360-eip.fr"
+      - name: RESEND_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: "{{ .Release.Name }}-app-secrets"
+            key: SMTP_PASSWORD
+      - name: EMAIL_DOMAIN
+        value: "mairie360-eip.fr"
+      - name: EMAIL_SENDER_NAME
+        value: "Mairie360 (dev)"
     # The single business API (the modules of core, project,
     # calendar, message and elearning). Reached by the single BFF only.
     # Permanent scan, centralized erasure and compliance journal. Its token is
     # the COMPLIANCE_API_TOKEN of the app Secret, sealed in secrets.yaml.
     compliance-api:
       enabled: true
-      image: { repository: ghcr.io/mairie360/compliance-api, tag: "dev-d50144c" }
+      image: {repository: ghcr.io/mairie360/compliance-api, tag: "dev-d50144c"}
     mairie360-api:
       enabled: true
-      image: { repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.52" }
+      image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.52"}
       allowFrom: ["mairie360-bff"]
       # Five APIs in one process: the working set of the old ones added up.
       resources:
-        requests: { memory: "48Mi", cpu: "50m" }
-        limits:   { memory: "384Mi", cpu: "1000m" }
+        requests: {memory: "48Mi", cpu: "50m"}
+        limits: {memory: "384Mi", cpu: "1000m"}
       env:
-        - name: PUBLIC_URL
-          value: "https://login.dev.mairie360-eip.fr"
-        - name: ADMIN_PUBLIC_URL
-          value: "https://admin.dev.mairie360-eip.fr"
-        - name: RESEND_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: "{{ .Release.Name }}-app-secrets"
-              key: SMTP_PASSWORD
-        - name: EMAIL_DOMAIN
-          value: "mairie360-eip.fr"
-        - name: EMAIL_SENDER_NAME
-          value: "Mairie360 (dev)"
-        # Attachments of the e-learning module: same bucket and key pair as
-        # the former elearning-api (the API only signs URLs).
-        - name: S3_BUCKET
-          value: "mairie360-elearning-dev"
-        - name: S3_REGION
-          value: "fr-par"
-        - name: S3_ENDPOINT
-          value: "https://s3.fr-par.scw.cloud"
-        - name: S3_PRESIGN_TTL_SECS
-          value: "900"
-        - name: S3_ACCESS_KEY
-          valueFrom:
-            secretKeyRef:
-              name: "{{ .Release.Name }}-app-secrets"
-              key: S3_ACCESS_KEY
-        - name: S3_SECRET_KEY
-          valueFrom:
-            secretKeyRef:
-              name: "{{ .Release.Name }}-app-secrets"
-              key: S3_SECRET_KEY
+      - name: PUBLIC_URL
+        value: "https://login.dev.mairie360-eip.fr"
+      - name: ADMIN_PUBLIC_URL
+        value: "https://admin.dev.mairie360-eip.fr"
+      - name: RESEND_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: "{{ .Release.Name }}-app-secrets"
+            key: SMTP_PASSWORD
+      - name: EMAIL_DOMAIN
+        value: "mairie360-eip.fr"
+      - name: EMAIL_SENDER_NAME
+        value: "Mairie360 (dev)"
+      # Attachments of the e-learning module: same bucket and key pair as
+      # the former elearning-api (the API only signs URLs).
+      - name: S3_BUCKET
+        value: "mairie360-elearning-dev"
+      - name: S3_REGION
+        value: "fr-par"
+      - name: S3_ENDPOINT
+        value: "https://s3.fr-par.scw.cloud"
+      - name: S3_PRESIGN_TTL_SECS
+        value: "900"
+      - name: S3_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: "{{ .Release.Name }}-app-secrets"
+            key: S3_ACCESS_KEY
+      - name: S3_SECRET_KEY
+        valueFrom:
+          secretKeyRef:
+            name: "{{ .Release.Name }}-app-secrets"
+            key: S3_SECRET_KEY
 BFFs:
   resources:
-    requests: { memory: "48Mi", cpu: "20m" }
-    limits:   { memory: "192Mi", cpu: "500m" }
+    requests: {memory: "48Mi", cpu: "20m"}
+    limits: {memory: "192Mi", cpu: "500m"}
   instances:
     # The single BFF (Rust, uid 10001). It still reads one URL per
     # former API, all pointed at mairie360-api, plus AUTH_API_URL (refresh,
@@ -296,13 +289,13 @@ BFFs:
     mairie360-bff:
       enabled: true
       port: 4009
-      image: { repository: ghcr.io/mairie360/bff-mairie360, tag: "2.0.0-dev.33" }
+      image: {repository: ghcr.io/mairie360/bff-mairie360, tag: "2.0.0-dev.33"}
       # A Rust binary: no NODE_* variable, and sized for what it uses
       # (a few tens of MiB) instead of the Node.js BFF profile above.
       runtime: rust
       resources:
-        requests: { memory: "32Mi", cpu: "20m" }
-        limits:   { memory: "128Mi", cpu: "500m" }
+        requests: {memory: "32Mi", cpu: "20m"}
+        limits: {memory: "128Mi", cpu: "500m"}
       allowFrom: ["mairie360-front"]
       podSecurityContext:
         runAsNonRoot: true
@@ -316,11 +309,10 @@ BFFs:
         CALENDAR_API_URL: mairie360-api
         MESSAGE_API_URL: mairie360-api
         ELEARNING_API_URL: mairie360-api
-
 Fronts:
   resources:
-    requests: { memory: "48Mi", cpu: "50m" }
-    limits:   { memory: "192Mi", cpu: "500m" }
+    requests: {memory: "48Mi", cpu: "50m"}
+    limits: {memory: "192Mi", cpu: "500m"}
   instances:
     # Signs in against auth-api (AUTH_API_URL, derived) and sends the user to
     # the single front afterwards: DASHBOARD_FRONT_URL is its default target
@@ -328,24 +320,24 @@ Fronts:
     login-front:
       enabled: true
       port: 5000
-      image: { repository: ghcr.io/mairie360/login-front, tag: "3.0.0-dev.31" }
+      image: {repository: ghcr.io/mairie360/login-front, tag: "3.0.0-dev.31"}
       # Static probe route (no page render, outside the middleware).
       probePath: /api/health
       env:
-        - name: DASHBOARD_FRONT_URL
-          value: "https://app.{{ .Values.global.domain }}/"
+      - name: DASHBOARD_FRONT_URL
+        value: "https://app.{{ .Values.global.domain }}/"
     # The single front, on app.<domain> (MAIRIE360_FRONT_URL). It reads
     # MAIRIE360_BFF_URL, LOGIN_FRONT_URL and COOKIE_DOMAIN, all derived.
     mairie360-front:
       enabled: true
       port: 5008
       host: app
-      image: { repository: ghcr.io/mairie360/mairie360-front, tag: "2.0.0-dev.35" }
+      image: {repository: ghcr.io/mairie360/mairie360-front, tag: "2.0.0-dev.35"}
       # Static probe route (no page render, outside the middleware).
       probePath: /api/health
       env:
-        # The browser sends the PDF and video files of a course straight to the
-        # e-learning bucket (presigned PUT signed by mairie360-api, path-style
-        # URLs on S3_ENDPOINT): the CSP connect-src of the front opens that origin.
-        - name: ELEARNING_STORAGE_ORIGIN
-          value: "https://s3.fr-par.scw.cloud"
+      # The browser sends the PDF and video files of a course straight to the
+      # e-learning bucket (presigned PUT signed by mairie360-api, path-style
+      # URLs on S3_ENDPOINT): the CSP connect-src of the front opens that origin.
+      - name: ELEARNING_STORAGE_ORIGIN
+        value: "https://s3.fr-par.scw.cloud"
