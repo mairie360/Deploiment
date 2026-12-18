@@ -249,7 +249,7 @@ APIs:
     # the COMPLIANCE_API_TOKEN of the app Secret, sealed in secrets.yaml.
     compliance-api:
       enabled: true
-      image: {repository: ghcr.io/mairie360/compliance-api, tag: "dev-1508c82"}
+      image: {repository: ghcr.io/mairie360/compliance-api, tag: "dev-1c294a4"}
     mairie360-api:
       enabled: true
       image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.61"}
