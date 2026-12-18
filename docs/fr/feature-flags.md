@@ -42,7 +42,7 @@ Une livraison que le contrôle ne peut pas lire en entier est refusée aussi, ca
 pas été vérifiés : une comparaison tronquée par GitHub (plus de 5 000 commits), une nouvelle image
 (pas de tag précédent à comparer), un tag sans commit, une image absente d'`IMAGE_REPOS`, une image
 dont le registre ou le chemin a changé (un autre artefact, quel que soit son tag, y compris un bloc
-qui prend son tag dans le chart), une instance activée dont le tag ne bouge pas, un tag déplacé sur
+qui prend son tag dans le chart), une instance activée dont le tag ne bouge pas, un tag déplacé (ou une instance ajoutée) sur
 une des instances qui partagent un nom d'image, et la toute première promotion en prod (pas de
 commit `prod` précédent ; la liste des flags de prod est quand même vérifiée). Un retour en arrière
 ou un même commit ne livre rien et passe.

@@ -189,7 +189,7 @@ Docs: `docs/en|fr/feature-flags.md`.
   off. A delivery the gate cannot read whole is refused as well (truncated GitHub comparison, new
   image without a previous tag, tag without commit, image missing from `IMAGE_REPOS`, image whose
   registry or path changed (tag of its own or the chart's), instance turned on with an unchanged tag,
-  tag moved on one of several instances sharing an image name (`slot_changes`, on
+  tag moved on, or instance added with, an image name another instance uses (`slot_changes`, on
   `sync.image_slots`, keyed by values path), first prod
   promotion without a previous commit, where the prod flags are still checked); only an identical or
   backward move (`sync.SAME_OR_BEHIND`) passes. Input `recette_exception` (the reason) turns those

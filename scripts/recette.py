@@ -332,8 +332,8 @@ def slot_changes(before, after):
     The collector compares tags by image name. Three changes would run something new in prod with
     no delivery to assess: a repository changed under the same name (with or without a tag of its
     own: a block may take its tag from the chart), an instance turned on whose tag did not move,
-    and a tag that moved on one of several instances sharing an image name (the inventory by name
-    keeps only one of them).
+    and a tag that moved on, or an instance added with, an image name another instance also uses
+    (the inventory by name keeps only one of them).
     """
     old, new = sync.image_slots(before), sync.image_slots(after)
     by_name_old, by_name_new = sync.images(before), sync.images(after)
@@ -345,10 +345,13 @@ def slot_changes(before, after):
                 path, prev.get("repository") or "défaut du chart", slot["repository"] or "défaut du chart"))
         if slot["enabled"] is True and prev.get("enabled") is not True and prev:
             found.append("`{}` : instance activée, ses commits ne sont pas comparés".format(path))
-        if prev and slot["tag"] and prev.get("tag") != slot["tag"]:
+        if slot["tag"] and prev.get("tag") != slot["tag"]:
             repository = slot["repository"] or sync.DEFAULT_IMAGES.get(path.rsplit(".", 1)[-1])
             name = (repository or "").rsplit("/", 1)[-1]
-            if by_name_new.get(name) != slot["tag"] or by_name_old.get(name) != prev.get("tag"):
+            # A new instance too: when another instance of its image name is read after it.
+            hidden_now = by_name_new.get(name) != slot["tag"]
+            hidden_before = bool(prev) and by_name_old.get(name) != prev.get("tag")
+            if hidden_now or hidden_before:
                 found.append("`{}` : l'image `{}` sert aussi une autre instance, ce tag n'est pas comparé ({} -> {})"
                              .format(path, name, prev.get("tag"), slot["tag"]))
     return found

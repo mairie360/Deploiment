@@ -40,8 +40,8 @@ A delivery the gate cannot read whole is refused too, since its tickets were nev
 comparison GitHub truncated (over 5 000 commits), a new image (no previous tag to compare with), a
 tag without a commit, an image missing from `IMAGE_REPOS`, an image whose registry or path changed
 (another artifact, whatever its tag, including a block that takes its tag from the chart), an
-instance turned on while its tag stays, a tag moved on one of several instances sharing an image
-name, and the very first prod promotion (no previous `prod` commit; the prod flag list is still
+instance turned on while its tag stays, a tag moved on (or an instance added with) an image
+name another instance also uses, and the very first prod promotion (no previous `prod` commit; the prod flag list is still
 checked). An identical or backward move delivers nothing and passes.
 
 The gate only checks the tickets the commits name. Delivered commits that name no MAIR ticket and
