@@ -31,7 +31,7 @@ Le provisionnement des machines est dans le dépôt
 | `clusters/<org>/instances/<env>/` | `values.yaml` + `secrets.yaml` d'une instance |
 | `clusters/_base/<env>.yaml` | What every `<env>` instance shares (prod: versions and settings of every prod, MAIR-414) |
 | `bootstrap/` | Argo CD bootstrap: platform AppSets (cert-manager, sealed-secrets, ingress controller: ingress-nginx or Traefik, see `bootstrap/README.md`) |
-| `docs/adr/` | Architecture decision records (`0001`: replacing ingress-nginx with Traefik, migration procedure) |
+| `docs/adr/` | Architecture decision records (`0001`: replacing ingress-nginx with Traefik, migration procedure; `0003`: study of an AI agent for the Compliance_API findings, proposed) |
 | `docs/en/`, `docs/fr/` | Runbooks, in English and French: disaster recovery (`disaster-recovery.md`) |
 | `scripts/` | Préparation d'un nœud, scellement des secrets, recette, flux réseau (Hubble) |
 

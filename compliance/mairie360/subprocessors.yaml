@@ -14,8 +14,8 @@ subprocessors:
     cidrs: []
     validated: null
   - name: Scaleway Cockpit
-    purpose: traces of the APIs when observability is enabled (no request body, no query string)
-    purpose_fr: "traces techniques des APIs lorsque l'observabilité est activée (sans contenu des requêtes)"
+    purpose: traces of the APIs, technical and security logs of the pods and the machine (IP addresses included, kept for security) when observability is enabled (no request body, no query string)
+    purpose_fr: "traces techniques des APIs, logs techniques et de sécurité des pods et de la machine (adresses IP comprises, conservées pour la sécurité) lorsque l'observabilité est activée (sans contenu des requêtes)"
     location: France (fr-par)
     hosts: ["*.cockpit.fr-par.scw.cloud"]
     cidrs: []

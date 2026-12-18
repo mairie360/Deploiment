@@ -74,3 +74,9 @@ has no metrics Service here. */}}
 {{- define "observability.ingressMetrics" -}}
 {{- if and .Values.ingressMetrics.enabled (eq (((.Values.global).ingressController) | default "nginx") "traefik") }}true{{ end -}}
 {{- end -}}
+
+{{/* True when the collector reads the pods' and the host's logs (MAIR-1362):
+the logs data source is declared and the collection is not switched off. */}}
+{{- define "observability.logsCollection" -}}
+{{- if and .Values.logs.enabled .Values.cockpit.logsEndpoint }}true{{ end -}}
+{{- end -}}

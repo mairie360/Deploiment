@@ -776,9 +776,21 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   and the Cilium L7 rule of the APIs leave it out. The collector
   (`observability.logMasking`) masks personal data in the OTLP logs (body and
   attributes) and span attributes with a copy of Compliance_API's
-  `masking-patterns.yaml`: change both together. `observability.cockpit.logsEndpoint`
-  turns on the logs pipeline. Container stdout is not collected yet: only OTLP
-  logs go through the masking. `tests/compliance_service_test.yaml`.
+  `masking-patterns.yaml`: change both together (CI fails on a drift,
+  `scripts/check-masking-patterns.py` against Compliance_API's `main`, test
+  `tests/scripts/mair_1362_masking_patterns_test.sh`). `observability.cockpit.logsEndpoint`
+  (output `cockpit_endpoints.logsEndpoint` of mairie360/Infra, MAIR-1361) turns on the
+  logs pipeline **and the collection** (MAIR-1362, `observability.logs`): `filelog/pods` reads
+  `/var/log/pods` of the instance's namespace and `logs.namespaces` (kube-system; never the
+  ingress controller's, whose access log holds query strings), `filelog/host` the host files
+  (`/var/log/syslog`, `/var/log/auth.log`: the image has no `journalctl`, so the journal goes
+  through rsyslog; `logs.journald` is for an image that has it), positions in `file_storage`
+  on a node hostPath (a restart loses nothing and repeats nothing, `Recreate` strategy so two
+  pods never share them), `filter/noisy-logs` (`logs.noise`: probes, Cilium and CoreDNS debug)
+  before the masking, which covers every flow. The pod then runs as uid 0 (the kubelet writes
+  the logs 0640 root), no capability, read-only root, `/var/log` mounted read-only. The
+  collector token needs the `write_only_logs` scope (`scripts/issue-cockpit-tokens.sh` of
+  Infra: rotate it). `tests/compliance_service_test.yaml`, `tests/observability_test.yaml`.
   The erasure of an account goes through it: compliance-api requires
   `COMPLIANCE_API_TOKEN` (`<release>-app-secrets`, optional key, generated once
   by `scripts/seal-secrets.sh` like `INTERNAL_API_TOKEN`) and every API of

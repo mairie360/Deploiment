@@ -8,6 +8,8 @@ applies_to: [dev, staging, prod]
 # Technical logs (container and machine logs): 1 year by default, the mairie may only shorten it.
 # They hold no personal data once IP addresses are handled (decision below); enforced on the
 # machines by Devops/ansible (MAIR-293).
+# The logs Cockpit keeps (MAIR-1363: Infra cockpit_retention_days.logs, observability.cockpit.logsRetentionDays,
+# 30 days) must not exceed this period: scripts/check-compliance.py fails when they do.
 technical_logs:
   period: "1 year"
   maximum: "1 year"

@@ -161,6 +161,13 @@ jobs:
           if [ -f tests/jira/n8n_nodes.test.mjs ]; then node --test tests/jira/n8n_nodes.test.mjs; fi
           if [ -f scripts/recette.py ]; then ./scripts/recette.py check-features; fi
 
+      # MAIR-1362: the collector masks the logs with the patterns Compliance_API
+      # scans for; the chart holds a copy, which must not drift.
+      - name: Check the log masking patterns against Compliance_API
+        # The script reads the URL itself: the file follows main, so there is no
+        # fixed SHA256 to check it against (mair_686 only covers curl downloads).
+        run: ./scripts/check-masking-patterns.py https://raw.githubusercontent.com/mairie360/Compliance_API/main/masking-patterns.yaml
+
       # Every instance must start before argocd-image-updater's first pass
       # (MAIR-172): tags follow the image-updater's family for the env and
       # exist on their registry. skopeo is preinstalled on ubuntu-latest.

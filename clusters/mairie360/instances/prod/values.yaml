@@ -40,7 +40,7 @@ global:
     serviceLevels: { rpo: "6 hours", rto: "2 hours" }
     subprocessors:
       - { name: Scaleway, location: "France (fr-par)", purpose: "hébergement des sauvegardes chiffrées de la base et des pièces jointes des formations (stockage objet)" }
-      - { name: Scaleway Cockpit, location: "France (fr-par)", purpose: "traces techniques des APIs lorsque l'observabilité est activée (sans contenu des requêtes)" }
+      - { name: Scaleway Cockpit, location: "France (fr-par)", purpose: "traces techniques des APIs, logs techniques et de sécurité des pods et de la machine (adresses IP comprises, conservées pour la sécurité) lorsque l'observabilité est activée (sans contenu des requêtes)" }
       - { name: Resend, location: "European Union (eu-west-1)", purpose: "envoi des e-mails de la plateforme (réinitialisation du mot de passe, invitation)" }
   domain: "prod.mairie360-eip.fr"
   # Session tokens signed by auth-api alone (audit A1, merged platform): the

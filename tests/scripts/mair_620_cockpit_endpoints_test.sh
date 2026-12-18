@@ -44,5 +44,12 @@ for instance in sorted((root / "clusters").glob("*/instances/*")):
         pattern = rf"https://[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}\.{kind}\.cockpit\.fr-par\.scw\.cloud/otlp/v1/{kind}"
         check(re.fullmatch(pattern, url or "") is not None,
               f"{instance.relative_to(root)}: {kind}Endpoint {url!r} is a Cockpit {kind} data source")
+    # MAIR-1362: the logs data source is optional (no logs collected without it),
+    # but never a placeholder once declared.
+    url = cockpit.get("logsEndpoint", "")
+    if url:
+        pattern = r"https://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.logs\.cockpit\.fr-par\.scw\.cloud/otlp/v1/logs"
+        check(re.fullmatch(pattern, url) is not None,
+              f"{instance.relative_to(root)}: logsEndpoint {url!r} is a Cockpit logs data source")
 sys.exit(1 if failed else 0)
 PY

@@ -8,8 +8,18 @@ metadata:
   annotations:
     # Before the APIs (wave 2) so their first spans have somewhere to go.
     argocd.argoproj.io/sync-wave: "1"
+    {{- if .Values.cockpit.logsEndpoint }}
+    # MAIR-1363: how long Cockpit keeps the logs this collector sends.
+    mairie360.fr/cockpit-logs-retention-days: {{ .Values.cockpit.logsRetentionDays | int | quote }}
+    {{- end }}
 spec:
   replicas: 1
+  {{- if include "observability.logsCollection" . }}
+  # Two collectors would share the reading positions of the logs (a file
+  # lock): the old one stops before the new one starts.
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       {{- include "observability.selectorLabels" . | nindent 6 }}
@@ -22,6 +32,14 @@ spec:
         checksum/config: {{ include "observability.config" . | sha256sum }}
     spec:
       serviceAccountName: {{ include "observability.fullname" . }}
+      {{- if include "observability.logsCollection" . }}
+      # The kubelet writes the container logs as root (0640): reading them needs
+      # root, without any capability (it owns the files) and on a read-only
+      # root filesystem; only the position directory is writable.
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+      {{- end }}
       containers:
         - name: otel-collector
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -30,7 +48,7 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
-            runAsNonRoot: true
+            runAsNonRoot: {{ not (include "observability.logsCollection" .) }}
             capabilities:
               drop: ["ALL"]
             seccompProfile:
@@ -58,13 +76,30 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+            {{- toYaml (ternary .Values.logs.resources .Values.resources (not (empty (include "observability.logsCollection" .)))) | nindent 12 }}
           volumeMounts:
             - name: config
               mountPath: /conf
               readOnly: true
+            {{- if include "observability.logsCollection" . }}
+            - name: host-logs
+              mountPath: {{ .Values.logs.hostLogsPath }}
+              readOnly: true
+            - name: log-positions
+              mountPath: {{ .Values.logs.storage.mountPath }}
+            {{- end }}
       volumes:
         - name: config
           configMap:
             name: {{ include "observability.fullname" . }}
+        {{- if include "observability.logsCollection" . }}
+        - name: host-logs
+          hostPath:
+            path: {{ .Values.logs.hostLogsPath }}
+            type: Directory
+        - name: log-positions
+          hostPath:
+            path: {{ .Values.logs.storage.hostPath }}
+            type: DirectoryOrCreate
+        {{- end }}
 {{- end }}

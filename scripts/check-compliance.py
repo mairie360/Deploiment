@@ -253,6 +253,39 @@ def legal_config(docs):
     return None
 
 
+def cockpit_logs_retention(docs):
+    """(logs are sent to Cockpit, retention days declared on the collector or None) (MAIR-1363)."""
+    sends = any("otlphttp/cockpit-logs" in (d.get("data") or {}).get("config.yaml", "") for d in docs if d.get("kind") == "ConfigMap")
+    days = None
+    for doc in docs:
+        if doc.get("kind") == "Deployment":
+            value = (doc["metadata"].get("annotations") or {}).get("mairie360.fr/cockpit-logs-retention-days")
+            if value is not None:
+                days = value
+    return sends, days
+
+
+def period_days(period):
+    """A '<n> day(s)|month(s)|year(s)' period in days (a month is 30.4375 days), or None."""
+    parsed = months_days(period)
+    return None if parsed is None else round(parsed[0] * 30.4375) + parsed[1]
+
+
+def check_cockpit_logs(label, docs, retention, report):
+    """The logs kept by Cockpit must not outlive the technical logs decision (MAIR-1363)."""
+    sends, days = cockpit_logs_retention(docs)
+    if not sends:
+        return
+    if days is None or not str(days).isdigit() or int(days) < 1:
+        report.error(label, "the collector sends logs to Cockpit without a valid observability.cockpit.logsRetentionDays "
+                            "(the retention of the Cockpit logs data source, mairie360/Infra cockpit_retention_days.logs)")
+        return
+    decided = (retention.get("technical_logs") or {}).get("period")
+    limit = period_days(decided)
+    if limit is not None and int(days) > limit:
+        report.error(label, f"Cockpit keeps the logs {days} days, retention.yaml decides {decided} for technical_logs")
+
+
 def check_legal(label, docs, retention, subs, levels, report):
     """The legal pages (MAIR-292) show the periods and subprocessors decided here."""
     raw = legal_config(docs)
@@ -420,6 +453,7 @@ def check_org(org, report, rendered):
         elif gap is not None and rpo is not None and gap > rpo:
             report.error(label, f"backup.schedule {schedule!r} leaves {gap} h between two backups, service-levels.yaml decides an RPO of {rpo} h")
         check_legal(label, docs, retention, subs, levels, report)
+        check_cockpit_logs(label, docs, retention, report)
         for host in external_hosts(docs):
             if not any(fnmatch.fnmatch(host, p.lower()) for p in patterns):
                 report.error(label, f"external host {host} is not a declared subprocessor (subprocessors.yaml)")

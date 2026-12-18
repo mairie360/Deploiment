@@ -26,11 +26,16 @@ cockpit:
   # https://<traces-datasource-id>.traces.cockpit.fr-par.scw.cloud/otlp/v1/traces
   tracesEndpoint: ""
   # https://<logs-datasource-id>.logs.cockpit.fr-par.scw.cloud/otlp/v1/logs
-  # Optional: "" = no logs pipeline (the token then needs "push logs" too).
+  # Optional: "" = no logs pipeline (the token then needs "write_only_logs" too).
   logsEndpoint: ""
+  # Retention of that logs data source, in days. The data source is created by
+  # mairie360/Infra (cockpit_retention_days.logs, 30): keep both equal. Rendered
+  # on the collector, where scripts/check-compliance.py checks it against the
+  # technical_logs period of compliance/<org>/retention.yaml (MAIR-1363).
+  logsRetentionDays: 30
 
 # Secret <release>-cockpit-secret, key COCKPIT_TOKEN: a Cockpit token with the
-# "push metrics" and "push traces" scopes. Same model as backup-secret:
+# "write_only_metrics", "write_only_traces" and "write_only_logs" scopes. Same model as backup-secret:
 # create: true  -> built from `token` below (throwaway local cluster only)
 # create: false -> provided by a SealedSecret (scripts/seal-secrets.sh,
 #                  COCKPIT_TOKEN env var)
@@ -79,6 +84,60 @@ memoryLimiter:
   limitPercentage: 80
   spikeLimitPercentage: 20
 
+# MAIR-1362: logs of the pods and of the machine, sent to the Cockpit logs data
+# source. Collected only when `cockpit.logsEndpoint` is set (output
+# cockpit_endpoints.logsEndpoint of mairie360/Infra). The OTLP logs of the APIs
+# keep going through the same pipeline. Everything is masked
+# (`logMasking`) before it leaves the instance.
+logs:
+  enabled: true
+  # The kubelet's pod logs, and the directory mounted read-only to reach them
+  # and the host files below (a directory, so that a rotated file is followed).
+  podLogsPath: /var/log/pods
+  hostLogsPath: /var/log
+  # Namespaces read next to the instance's own. Do not add the ingress
+  # controller's: its access log holds query strings (reset links), which no
+  # masking pattern covers.
+  namespaces: [kube-system]
+  # System logs. k3s and the kernel reach /var/log/syslog, sshd /var/log/auth.log,
+  # through rsyslog (Ubuntu default: journald forwards to it).
+  hostFiles: [/var/log/syslog, /var/log/auth.log]
+  # `end`: a first start reads the new lines only; later starts resume from the
+  # saved position.
+  startAt: end
+  storage:
+    # Reading positions (file_storage), on the node so that a new pod resumes
+    # too, mounted at `mountPath` (the pod runs as root, see the Deployment).
+    hostPath: /var/lib/mairie360/otel-collector
+    mountPath: /var/lib/otelcol
+  # Read the systemd journal itself. The image ships no journalctl: only with
+  # an image that does.
+  journald:
+    enabled: false
+    directory: /var/log/journal
+    journalctlPath: /usr/bin/journalctl
+    units: [k3s, ssh]
+  # Lines dropped before the masking: probes of the services and the debug
+  # output of Cilium and CoreDNS. `namespace` and `container` are optional,
+  # `body` is a RE2 regex on the line.
+  noise:
+    - name: probes
+      body: '(?i)["\s]/(health|ready)(?:[/?"\s]|$)'
+    - name: cilium-debug
+      namespace: kube-system
+      container: '^cilium'
+      body: '(?i)level=debug\b'
+    - name: coredns-debug
+      namespace: kube-system
+      container: '^coredns$'
+      body: '(?i)\[debug\]'
+  # With the logs, the collector reads and masks every line: more than the
+  # metrics alone. To adjust on the real usage (dashboard « Pod resources vs
+  # requests and limits »).
+  resources:
+    requests: { memory: "128Mi", cpu: "50m" }
+    limits: { memory: "384Mi", cpu: "300m" }
+
 # MAIR-498: personal data the logs must never carry, replaced by the
 # `transform/mask-personal-data` processor in the logs pipeline (body and
 # attributes) and on the span attributes of the traces pipeline, before
@@ -91,10 +150,10 @@ logMasking:
   enabled: true
   patterns:
     - name: email
-      regex: '(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}'
+      regex: '(?i)[\p{L}\p{N}._%+-]+[@＠][\p{L}\p{N}.-]+\.\p{L}{2,}'
       replacement: '<email>'
     - name: phone_fr
-      regex: '(?:\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}'
+      regex: '(?:(?:\+|\b00)\s?(?:33|262|590|594|596|692|687|689)\s?(?:\(0\))?\s?[1-9](?:[\s.-]?\d){8}|\b0262(?:[\s.-]?\d{2}){3}|\b0[1-9](?:[\s.-]?\d{2}){4})'
       replacement: '<phone>'
     - name: jwt
       regex: 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+'
