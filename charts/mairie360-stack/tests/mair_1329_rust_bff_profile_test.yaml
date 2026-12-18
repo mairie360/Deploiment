@@ -28,7 +28,7 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].resources
           value:
-            requests: { memory: "32Mi", cpu: "20m" }
+            requests: { memory: "64Mi", cpu: "10m" }
             limits: { memory: "128Mi", cpu: "500m" }
 
   - it: MAIR-1329 a Node.js BFF keeps its Node variables and the shared BFF sizing

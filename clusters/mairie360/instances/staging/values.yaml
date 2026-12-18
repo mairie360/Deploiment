@@ -196,6 +196,10 @@ observability:
   cockpit:
     metricsEndpoint: "https://c6d10e3a-ad3a-4619-be1d-148fc710c7fc.metrics.cockpit.fr-par.scw.cloud/otlp/v1/metrics"
     tracesEndpoint: "https://9f5d405f-306a-419c-8880-abd536f7526a.traces.cockpit.fr-par.scw.cloud/otlp/v1/traces"
+  # MAIR-642: measured p95 174Mi, peak 201Mi over 7 days (the memory limiter keeps it under 80% of the limit).
+  resources:
+    requests: {memory: "160Mi", cpu: "20m"}
+    limits: {memory: "256Mi", cpu: "200m"}
 
 backup:
   enabled: true
@@ -230,6 +234,10 @@ APIs:
     # the single BFF (refresh, logout) and mairie360-api only.
     auth-api:
       enabled: true
+      # MAIR-642: measured peak 69Mi, p95 47Mi over 7 days; CPU p95 0.002 core
+      resources:
+        requests: { memory: "56Mi", cpu: "10m" }
+        limits:   { memory: "192Mi", cpu: "500m" }
       image: { repository: ghcr.io/mairie360/auth-api, tag: "staging-027ad7a" }
       allowFrom: ["login-front", "mairie360-bff", "mairie360-api"]
       env:
@@ -257,9 +265,9 @@ APIs:
       enabled: true
       image: { repository: ghcr.io/mairie360/mairie360-api, tag: "staging-67a255b" }
       allowFrom: ["mairie360-bff"]
-      # Five APIs in one process: the working set of the old ones added up.
+      # MAIR-642: measured peak 76Mi, p95 73Mi; CPU p95 0.002 core
       resources:
-        requests: { memory: "48Mi", cpu: "50m" }
+        requests: { memory: "80Mi", cpu: "25m" }
         limits:   { memory: "384Mi", cpu: "1000m" }
       env:
         - name: PUBLIC_URL
@@ -328,8 +336,9 @@ BFFs:
       enabled: true
       port: 4009
       image: { repository: ghcr.io/mairie360/bff-mairie360, tag: "staging-f72d4d5" }
+      # MAIR-642: measured peak 34Mi, p95 32Mi; CPU p95 0.002 core
       resources:
-        requests: { memory: "32Mi", cpu: "20m" }
+        requests: { memory: "48Mi", cpu: "10m" }
         limits:   { memory: "128Mi", cpu: "500m" }
       allowFrom: ["mairie360-front"]
       podSecurityContext:
@@ -355,6 +364,10 @@ Fronts:
     # and the origin it accepts as a return address.
     login-front:
       enabled: true
+      # MAIR-642: measured peak 162Mi, p95 161Mi (it was above its 48Mi request); CPU p95 0.025 core
+      resources:
+        requests: { memory: "160Mi", cpu: "25m" }
+        limits:   { memory: "256Mi", cpu: "500m" }
       port: 5000
       image: { repository: ghcr.io/mairie360/login-front, tag: "staging-b5d326b" }
       env:
@@ -364,6 +377,10 @@ Fronts:
     # MAIRIE360_BFF_URL, LOGIN_FRONT_URL and COOKIE_DOMAIN, all derived.
     mairie360-front:
       enabled: true
+      # MAIR-642: measured peak 165Mi, p95 123Mi (it was above its 48Mi request); CPU p95 0.005 core
+      resources:
+        requests: { memory: "144Mi", cpu: "25m" }
+        limits:   { memory: "256Mi", cpu: "500m" }
       port: 5008
       host: app
       image: { repository: ghcr.io/mairie360/mairie360-front, tag: "staging-0c11ec3" }

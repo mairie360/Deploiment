@@ -1,0 +1,63 @@
+suite: "MAIR-642 (staging): requests and limits sized on the metrics measured in Cockpit"
+# Dev and staging follow the usage measured in Cockpit (peak and p95 over 7 days, MAIR-620 dashboard
+# « Pod resources vs requests and limits »). A front used to sit at ~3x its memory request; the
+# requests now sit at the p95 and the limits keep headroom over the peak. Prod is sized after the
+# next release (it keeps the chart defaults of clusters/_base/prod.yaml).
+values:
+  - ../../../clusters/mairie360/instances/staging/values.yaml
+release:
+  name: r
+  namespace: mairie360-staging
+tests:
+  - it: each service of the merged platform has the requests and limits measured for it
+    templates:
+      - charts/APIs/templates/deployment.yaml
+      - charts/BFFs/templates/deployment.yaml
+      - charts/Fronts/templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 56Mi
+        documentSelector: { path: metadata.name, value: r-auth-api }
+        template: charts/APIs/templates/deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 80Mi
+        documentSelector: { path: metadata.name, value: r-mairie360-api }
+        template: charts/APIs/templates/deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 48Mi
+        documentSelector: { path: metadata.name, value: r-mairie360-bff }
+        template: charts/BFFs/templates/deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 160Mi
+        documentSelector: { path: metadata.name, value: r-login-front }
+        template: charts/Fronts/templates/deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 144Mi
+        documentSelector: { path: metadata.name, value: r-mairie360-front }
+        template: charts/Fronts/templates/deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 256Mi
+        documentSelector: { path: metadata.name, value: r-login-front }
+        template: charts/Fronts/templates/deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 256Mi
+        documentSelector: { path: metadata.name, value: r-mairie360-front }
+        template: charts/Fronts/templates/deployment.yaml
+
+  - it: the collector asks for the memory it uses
+    templates: [charts/observability/templates/deployment.yaml]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 160Mi
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 256Mi
+
