@@ -196,7 +196,7 @@ Docs: `docs/en|fr/feature-flags.md`.
 - **Feature flags** (MAIR-1460): `features.yaml` (root) maps each flag (feature name, kebab case,
   never a ticket) to `description` + `tickets`. The chart gives every API, BFF and front
   `FEATURE_FLAGS` (`mairie360.featureFlagsEnv`, templates/_helpers.tpl; checks in
-  templates/feature-flags.yaml): `global.features.all: true` → `*` (dev and staging values),
+  templates/feature-flags.yaml, which also refuses an instance `env` entry named `FEATURE_FLAGS`): `global.features.all: true` → `*` (dev and staging values),
   `enabled: [...]` → the comma-separated names (prod, `clusters/_base/prod.yaml`, between the
   `# BEGIN features.enabled` / `# END features.enabled` markers, with `allForbidden: true`), nothing
   → empty (every flag off). `scripts/recette.py compute-features [--write]` (or the manual workflow
