@@ -332,14 +332,24 @@ def slot_changes(before, after):
     The collector compares tags by image name. Three changes would run something new in prod with
     no delivery to assess: a repository changed under the same name (with or without a tag of its
     own: a block may take its tag from the chart), an instance turned on whose tag did not move,
-    and a tag that moved on, or an instance added with, an image name another instance also uses
-    (the inventory by name keeps only one of them).
+    a tag that moved on, or an instance added with, an image name another instance also uses
+    (the inventory by name keeps only one of them), and a new instance of a repository no instance
+    ran (same name and tag as another image, from another registry).
     """
     old, new = sync.image_slots(before), sync.image_slots(after)
     by_name_old, by_name_new = sync.images(before), sync.images(after)
+
+    def effective(path, slot):
+        return slot.get("repository") or sync.DEFAULT_IMAGES.get(path.rsplit(".", 1)[-1])
+
+    ran_before = {effective(path, slot) for path, slot in old.items()} - {None}
     found = []
     for path in sorted(new):
         slot, prev = new[path], old.get(path, {})
+        if not prev and slot["tag"] and effective(path, slot) and effective(path, slot) not in ran_before:
+            # A new instance of a repository no instance ran: by name and tag it may look like one.
+            found.append("`{}` : nouvelle instance d'un dépôt qui ne tournait pas ({})".format(
+                path, effective(path, slot)))
         # A block without a tag of its own runs the chart's tag: only its repository can move it,
         # also when the block itself is new (the chart default image ran before).
         if (prev and prev.get("repository") != slot["repository"]) or (

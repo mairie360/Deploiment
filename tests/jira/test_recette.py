@@ -269,6 +269,22 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("`APIs.instances.a` : l'image `mairie360-api` sert aussi une autre instance", summary)
 
+    def test_a_new_instance_from_another_registry_is_not_assessed(self):
+        one = ("global: {features: {allForbidden: true, enabled: []}}\nAPIs:\n  instances:\n"
+               "    b: { image: { repository: ghcr.io/mairie360/mairie360-api, tag: \"1.0.0\" } }\n")
+        two = one + "    c: { image: { repository: ghcr.io/other/mairie360-api, tag: \"1.0.0\" } }\n"
+        self.files[("old", "clusters/_base/prod.yaml")] = one
+        self.files[("new", "clusters/_base/prod.yaml")] = two
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`APIs.instances.c` : nouvelle instance d'un dépôt qui ne tournait pas "
+                      "(ghcr.io/other/mairie360-api)", summary)
+        # A second instance of an image that already runs, at the same tag, delivers nothing new.
+        self.files[("new", "clusters/_base/prod.yaml")] = one + (
+            "    d: { image: { repository: ghcr.io/mairie360/mairie360-api, tag: \"1.0.0\" } }\n")
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 0)
+
     def test_commits_without_a_ticket_are_listed_for_the_approver(self):
         code, summary, log = self.run_gate(["fix: something without a ticket", "chore(deps): bump"], [])
         self.assertEqual(code, 0)
