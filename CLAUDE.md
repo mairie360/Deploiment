@@ -1282,6 +1282,15 @@ and maintaining a parallel Kind topology is what produced the earlier
   core-api refuses to start when its private key matches no block of
   `JWT_PUBLIC_KEY`. The chart has no override of the Secret name: it is
   always `<release>-jwt-signing-secret`, the one the script seals.
+- **Document templates of mairie360-api (MAIR-1275, epic MAIR-1263).** The API renders its PDF
+  documents with Typst templates read from `global.templatesBucket` (mairie360/Infra
+  `<org>-templates-<env>`, published by the CI of mairie360/Templates only) with the read-only key
+  `TEMPLATES_S3_ACCESS_KEY` / `_SECRET_KEY` of `<release>-app-secrets` (optional keys,
+  `scripts/seal-secrets.sh` from the env vars of the same names, kept afterwards, never sealed
+  empty; ansible reads them from the vault `templates-s3-key`). An empty `templatesBucket` makes
+  the API use the templates of its binary; a bucket without the key makes it refuse to start, so
+  set it only after the re-seal. Egress: the `object-storage` FQDN entry already covers it.
+  `tests/mair_1275_*`, `tests/scripts/mair_1275_seal_templates_key_test.sh`.
 - **`TOTP_ENCRYPTION_KEY` is never rotated (MAIR-805).** core-api seals the TOTP
   secrets of its users with it (AES-256-GCM, base64 of 32 bytes). It lives in
   `<release>-app-secrets`, is generated once by `scripts/seal-secrets.sh`, kept

@@ -1,0 +1,49 @@
+suite: document templates of mairie360-api (MAIR-1275)
+# mairie360-api reads its document templates from global.templatesBucket with
+# the read-only key of <release>-app-secrets (TEMPLATES_S3_*): optional, so an
+# instance sealed before the key exists keeps starting, and an empty bucket
+# makes the API render with the templates of its binary.
+values:
+  - ../../../clusters/_base/prod.yaml
+  - ../../../clusters/client-example/instances/prod/values.yaml
+templates: [charts/APIs/templates/deployment.yaml]
+tests:
+  - it: an empty bucket by default (the templates of the binary)
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DOCUMENT_TEMPLATES_BUCKET, value: "" }
+
+  - it: the bucket of the instance once set
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+    set:
+      global.templatesBucket: ville-exemple-templates-prod
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DOCUMENT_TEMPLATES_BUCKET, value: ville-exemple-templates-prod }
+
+  - it: the read-only key comes from the app Secret, optional
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DOCUMENT_TEMPLATES_ACCESS_KEY
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-app-secrets, key: TEMPLATES_S3_ACCESS_KEY, optional: true }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DOCUMENT_TEMPLATES_SECRET_KEY
+            valueFrom:
+              secretKeyRef: { name: RELEASE-NAME-app-secrets, key: TEMPLATES_S3_SECRET_KEY, optional: true }
+
+  - it: no other workload gets the templates key
+    documentSelector: { path: metadata.name, value: RELEASE-NAME-auth-api }
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DOCUMENT_TEMPLATES_BUCKET, value: "" }
+          any: true

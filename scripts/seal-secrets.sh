@@ -47,6 +47,12 @@
 #                   stores course attachments there). When unset, the values
 #                   already present on the cluster are kept; with neither, the
 #                   keys are sealed empty and elearning-api will not start.
+#   TEMPLATES_S3_ACCESS_KEY / TEMPLATES_S3_SECRET_KEY  read-only key of the
+#                   document templates bucket of mairie360-api (MAIR-1275,
+#                   mairie360/Infra `templates-s3-key`), sealed under the same
+#                   names in <env>-app-secrets. Kept from the cluster when unset;
+#                   with neither, left out (global.templatesBucket must stay
+#                   empty, the API then uses the templates of its binary).
 #   BACKUP_SCW_SECRET_KEY  Scaleway Key Manager API key of the sealed backups
 #                   (MAIR-500, backup.sealing): create keys, generate and decrypt
 #                   data keys. COMPLIANCE_SCW_SECRET_KEY: the one compliance-api
@@ -411,6 +417,41 @@ else
   fi
 fi
 
+# MAIR-1275: read-only key of the document templates bucket. Like the S3 pair
+# above, it cannot be generated: from TEMPLATES_S3_ACCESS_KEY /
+# TEMPLATES_S3_SECRET_KEY, else kept from the cluster, else left out (the
+# chart reads it as optional). --rotate does not clear it.
+TPLAK="${TEMPLATES_S3_ACCESS_KEY:-}"
+TPLSK="${TEMPLATES_S3_SECRET_KEY:-}"
+if [ -n "$TPLAK" ] && [ -n "$TPLSK" ]; then
+  echo "  TEMPLATES_S3_*_KEY: from TEMPLATES_S3_ACCESS_KEY / TEMPLATES_S3_SECRET_KEY"
+elif [ -n "$TPLAK" ] || [ -n "$TPLSK" ]; then
+  echo "TEMPLATES_S3_ACCESS_KEY and TEMPLATES_S3_SECRET_KEY must be set together" >&2
+  exit 1
+else
+  # Unlike prev(), a kubectl error is fatal: reading "absent" by mistake would
+  # seal the Secret without a pair the API may be using.
+  for tplkey in TEMPLATES_S3_ACCESS_KEY TEMPLATES_S3_SECRET_KEY; do
+    tplval="$(kubectl --context "$CTX" -n "$NS" get secret "${RELEASE}-app-secrets" \
+      --ignore-not-found -o jsonpath="{.data.${tplkey}}")" || {
+      echo "cannot read ${RELEASE}-app-secrets on ${CTX}: stopping before ${tplkey} is dropped" >&2
+      exit 1
+    }
+    [ -z "$tplval" ] || tplval="$(printf '%s' "$tplval" | base64 -d)"
+    if [ "$tplkey" = TEMPLATES_S3_ACCESS_KEY ]; then TPLAK="$tplval"; else TPLSK="$tplval"; fi
+  done
+  if [ -n "$TPLAK" ] && [ -n "$TPLSK" ]; then
+    echo "  TEMPLATES_S3_*_KEY: kept from cluster"
+  else
+    TPLAK=""; TPLSK=""
+    echo "  TEMPLATES_S3_*_KEY: not sealed (keep global.templatesBucket empty: mairie360-api uses the templates of its binary)"
+  fi
+fi
+templates_args=()
+if [ -n "$TPLAK" ]; then
+  templates_args=(--from-literal=TEMPLATES_S3_ACCESS_KEY="$TPLAK" --from-literal=TEMPLATES_S3_SECRET_KEY="$TPLSK")
+fi
+
 # MAIR-131: Cockpit token, cannot be generated (issued from the Cockpit
 # console). Kept from the cluster when not supplied; --rotate does not clear it.
 COCKPITTOKEN="${COCKPIT_TOKEN:-}"
@@ -584,6 +625,7 @@ kubectl create secret generic "${RELEASE}-app-secrets" \
   --from-literal=SMTP_PASSWORD="$SMTPPASS" \
   --from-literal=S3_ACCESS_KEY="$S3AK" \
   --from-literal=S3_SECRET_KEY="$S3SK" \
+  "${templates_args[@]}" \
   --dry-run=client -o yaml | seal > "$TMP/app.yaml"
 
 # From a mode-600 file, not --from-literal: the signing key never appears in

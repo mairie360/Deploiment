@@ -282,8 +282,16 @@ global:
   # inside env lists (MAIR-414), since a list cannot be partly overridden:
   #   emailFrom        sender address of core-api's e-mails (EMAIL_FROM)
   #   elearningBucket  Object Storage bucket of elearning-api (S3_BUCKET)
+  #   templatesBucket  bucket of the document templates of mairie360-api
+  #                    (DOCUMENT_TEMPLATES_BUCKET, MAIR-1275; mairie360/Infra
+  #                    <org>-templates-<env>). Empty: the API renders its PDF
+  #                    documents with the templates of its binary. Set it once
+  #                    the instance's secrets.yaml seals TEMPLATES_S3_ACCESS_KEY /
+  #                    TEMPLATES_S3_SECRET_KEY: with a bucket and no key the API
+  #                    refuses to start.
   emailFrom: ""
   elearningBucket: ""
+  templatesBucket: ""
 
   # Legal notice and privacy policy of the instance (MAIR-292), shown by the
   # login front at /mentions-legales and /confidentialite (every front's
@@ -356,6 +364,11 @@ secrets:
   # create=true: the API refuses to start without them.
   s3AccessKey: ""
   s3SecretKey: ""
+  # Read-only key of the document templates bucket of mairie360-api
+  # (MAIR-1275), only for create=true. Optional: without it, leave
+  # global.templatesBucket empty.
+  templatesS3AccessKey: ""
+  templatesS3SecretKey: ""
   # Ed25519 private key (PEM) of <release>-jwt-signing-secret, created with
   # create=true and global.jwt.signing.enabled only (MAIR-680).
   jwtPrivateKey: ""

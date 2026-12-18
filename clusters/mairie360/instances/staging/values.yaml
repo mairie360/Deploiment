@@ -296,6 +296,25 @@ APIs:
             secretKeyRef:
               name: "{{ .Release.Name }}-app-secrets"
               key: S3_SECRET_KEY
+        # Document templates (MAIR-1275): the bundle of global.templatesBucket,
+        # read with its read-only key (TEMPLATES_S3_* of <release>-app-secrets,
+        # mairie360/Infra `templates-s3-key`), cached and refreshed every 5 min.
+        # An empty bucket: the templates of the binary. Endpoint and region:
+        # those of S3_*.
+        - name: DOCUMENT_TEMPLATES_BUCKET
+          value: "{{ .Values.global.templatesBucket }}"
+        - name: DOCUMENT_TEMPLATES_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: "{{ .Release.Name }}-app-secrets"
+              key: TEMPLATES_S3_ACCESS_KEY
+              optional: true
+        - name: DOCUMENT_TEMPLATES_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: "{{ .Release.Name }}-app-secrets"
+              key: TEMPLATES_S3_SECRET_KEY
+              optional: true
 
 BFFs:
   resources:
