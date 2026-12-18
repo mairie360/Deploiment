@@ -447,10 +447,13 @@ def chart_workloads(rev, values, read=sync.git_show):
 
     The subcharts' values (named by the umbrella's dependencies), then the umbrella's, then the
     instance values, merged like Helm. `runs` is false when the path or one of its parents sets
-    `enabled: false`. None when the chart cannot be read.
+    `enabled: false`. None when the chart (Chart.yaml, a subchart's values) cannot be read.
     """
     try:
-        chart = yaml.safe_load(read(rev, "charts/mairie360-stack/Chart.yaml") or "") or {}
+        text = read(rev, "charts/mairie360-stack/Chart.yaml")
+        if text is None:
+            return None
+        chart = yaml.safe_load(text) or {}
         subcharts = [(dependency or {}).get("name") for dependency in chart.get("dependencies") or []]
         merged = {}
         for name in subcharts:
@@ -458,8 +461,6 @@ def chart_workloads(rev, values, read=sync.git_show):
             if text is None:
                 return None
             merged[name] = yaml.safe_load(text) or {}
-        if not merged:
-            return None
         merged = sync.deep_merge(merged, yaml.safe_load(read(rev, "charts/mairie360-stack/values.yaml") or "") or {})
     except yaml.YAMLError:
         return None
@@ -481,10 +482,11 @@ def workload_changes(old, new, before, after, flagged):
     """Chart workloads that run a new image, or start running, with no delivery to assess.
 
     An image the values pin by tag at both revisions is the collector's (its tickets are read);
-    the paths `slot_changes` already reported are left out. Without both inventories, nothing.
+    the paths `slot_changes` already reported are left out. A chart that cannot be read at either
+    commit is itself a delivery not assessed.
     """
     if old is None or new is None:
-        return []
+        return ["`charts/mairie360-stack` : chart illisible, ses images ne sont pas comparées"]
     pinned_old, pinned_new = sync.image_slots(before), sync.image_slots(after)
     found = []
     for path in sorted(new):

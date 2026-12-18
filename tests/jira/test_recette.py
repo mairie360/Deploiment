@@ -66,6 +66,9 @@ class GateTest(unittest.TestCase):
             ("old", "clusters/_base/prod.yaml"): PROD.format(enabled="[]", tag="1.0.0"),
             ("new", "clusters/_base/prod.yaml"): PROD.format(enabled="[]", tag="1.1.0"),
             ("new", "features.yaml"): REGISTRY,
+            # A chart without subcharts: no chart image to compare unless a test adds one.
+            ("old", "charts/mairie360-stack/Chart.yaml"): "dependencies: []\n",
+            ("new", "charts/mairie360-stack/Chart.yaml"): "dependencies: []\n",
         }
         self.calls = []
 
@@ -405,6 +408,12 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("`database` : dépôt d'image changé par le chart (ghcr.io/mairie360/database -> "
                       "ghcr.io/other/database)", summary)
+
+    def test_an_unreadable_chart_is_not_assessed(self):
+        del self.files[("new", "charts/mairie360-stack/Chart.yaml")]
+        code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt"))])
+        self.assertEqual(code, 1)
+        self.assertIn("`charts/mairie360-stack` : chart illisible", summary)
 
     def test_a_tag_moved_outside_the_mairie360_registry_is_not_assessed(self):
         # After an exception moved the image, its tags no longer describe the GitHub repository.
