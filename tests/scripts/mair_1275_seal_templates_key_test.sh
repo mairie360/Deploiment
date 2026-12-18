@@ -2,8 +2,9 @@
 # MAIR-1275: seal-secrets.sh seals the read-only key of the document templates
 # bucket (TEMPLATES_S3_ACCESS_KEY / TEMPLATES_S3_SECRET_KEY of <env>-app-secrets,
 # read by mairie360-api): taken from the environment, kept from the cluster on a
-# re-run and by --rotate, left out when there is none (never sealed empty), and
-# refused when only half of it is given.
+# re-run and by --rotate, left out when there is none (never sealed empty),
+# refused when only half of it is given, and never dropped because the cluster
+# could not be read.
 # kubectl and kubeseal are stubbed like in mair_1240_seal_internal_token_test.sh.
 set -uo pipefail
 
@@ -25,6 +26,8 @@ printf '%s\n' "$*" >> "$FAKE_CLUSTER.argv"
 if [ "${KUBECTL_FAIL:-}" = 1 ]; then echo "connection refused" >&2; exit 1; fi
 case "$*" in *"env-app-secrets"*COMPLIANCE_API_TOKEN*)
   if [ "${APP_SECRETS_FAIL:-}" = 1 ]; then echo "connection refused" >&2; exit 1; fi ;;
+*"env-app-secrets"*TEMPLATES_S3_SECRET_KEY*)
+  if [ "${TEMPLATES_READ_FAIL:-}" = 1 ]; then echo "connection refused" >&2; exit 1; fi ;;
 esac
 args=("$@"); name=""; key=""; ignore=0; create=0; literals=()
 for ((i = 0; i < ${#args[@]}; i++)); do
@@ -95,6 +98,13 @@ for mode in "" --rotate; do
   if [ "$(sealed env-app-secrets TEMPLATES_S3_ACCESS_KEY)" = SCWKEPT ] && [ "$(sealed env-app-secrets TEMPLATES_S3_SECRET_KEY)" = kept-secret ]; then
     ok "run ${mode:-(plain)}: the key of the cluster is sealed again"; else fail "run ${mode:-(plain)}: the key of the cluster was lost"; fi
 done
+
+echo "== a failed read of the cluster stops the run instead of dropping the key"
+rm -f "$WORK/root/clusters/org/instances/env/secrets.yaml"
+if TEMPLATES_READ_FAIL=1 run; then fail "a failed read was taken for an absent key"
+elif grep -q "stopping before TEMPLATES_S3_SECRET_KEY is dropped" "$WORK/out"; then ok "a failed read stops the run"
+else fail "a failed read stopped for another reason: $(tail -2 "$WORK/out")"; fi
+if [ -f "$WORK/root/clusters/org/instances/env/secrets.yaml" ]; then fail "a secrets.yaml was written"; else ok "nothing is written"; fi
 
 echo "== half a key pair is refused"
 rm -f "$WORK/root/clusters/org/instances/env/secrets.yaml"

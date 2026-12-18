@@ -429,8 +429,17 @@ elif [ -n "$TPLAK" ] || [ -n "$TPLSK" ]; then
   echo "TEMPLATES_S3_ACCESS_KEY and TEMPLATES_S3_SECRET_KEY must be set together" >&2
   exit 1
 else
-  TPLAK="$(prev "${RELEASE}-app-secrets" TEMPLATES_S3_ACCESS_KEY)"
-  TPLSK="$(prev "${RELEASE}-app-secrets" TEMPLATES_S3_SECRET_KEY)"
+  # Unlike prev(), a kubectl error is fatal: reading "absent" by mistake would
+  # seal the Secret without a pair the API may be using.
+  for tplkey in TEMPLATES_S3_ACCESS_KEY TEMPLATES_S3_SECRET_KEY; do
+    tplval="$(kubectl --context "$CTX" -n "$NS" get secret "${RELEASE}-app-secrets" \
+      --ignore-not-found -o jsonpath="{.data.${tplkey}}")" || {
+      echo "cannot read ${RELEASE}-app-secrets on ${CTX}: stopping before ${tplkey} is dropped" >&2
+      exit 1
+    }
+    [ -z "$tplval" ] || tplval="$(printf '%s' "$tplval" | base64 -d)"
+    if [ "$tplkey" = TEMPLATES_S3_ACCESS_KEY ]; then TPLAK="$tplval"; else TPLSK="$tplval"; fi
+  done
   if [ -n "$TPLAK" ] && [ -n "$TPLSK" ]; then
     echo "  TEMPLATES_S3_*_KEY: kept from cluster"
   else
