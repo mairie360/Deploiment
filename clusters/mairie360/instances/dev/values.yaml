@@ -141,7 +141,7 @@ ingress:
 # Staging takes the same sizing (MAIR-1431); the chart defaults (256-512 MiB limits) stay for prod.
 database:
   image:
-    tag: "4.2.0-dev.29"
+    tag: "4.2.0-dev.30"
     repository: ghcr.io/mairie360/database
   secret:
     create: false
@@ -163,7 +163,7 @@ redis:
     limits: {memory: "192Mi", cpu: "500m"}
 liquibase:
   image:
-    tag: "4.2.0-dev.29"
+    tag: "4.2.0-dev.30"
     repository: ghcr.io/mairie360/liquibase-migrations
   db:
     name: "mairie_db_dev"
