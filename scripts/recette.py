@@ -390,8 +390,8 @@ def slot_changes(before, after, default_before=None, default_after=None):
                 path, effective(path, slot)))
         # A block without a tag of its own runs the chart's tag: only its repository can move it,
         # also when the block itself is new (the chart default image ran before).
-        if (prev and prev.get("repository") != slot["repository"]) or (
-                not prev and slot["repository"] and not slot["tag"]):
+        if ((prev and prev.get("repository") != slot["repository"]) or (
+                not prev and slot["repository"] and not slot["tag"])) and not same_effective(path, prev, slot):
             found.append("`{}` : dépôt d'image changé ({} -> {})".format(
                 path, prev.get("repository") or "défaut du chart", slot["repository"] or "défaut du chart"))
         if prev.get("tag") and not slot["tag"] and not same_effective(path, prev, slot):

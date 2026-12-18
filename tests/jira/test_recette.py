@@ -336,12 +336,14 @@ class GateTest(unittest.TestCase):
             self.files[(rev, "charts/mairie360-stack/charts/retention/values.yaml")] = chart
         self.files[("old", "clusters/_base/prod.yaml")] = base + (
             "retention:\n  image: {repository: postgres, tag: 18.7-alpine}\n")
-        for after in (base, base + "retention:\n  image: {repository: postgres}\n"):
+        for after in (base, base + "retention:\n  image: {repository: postgres}\n", base + "retention:\n  image: {}\n",
+                      base + "retention:\n  image: {tag: 18.7-alpine}\n"):
             self.files[("new", "clusters/_base/prod.yaml")] = after
             code, summary, _ = self.run_gate([], [])
             self.assertEqual(code, 0, summary)
         # The chart's own tag differs: the image that runs changes.
         self.files[("new", "charts/mairie360-stack/charts/retention/values.yaml")] = chart.replace("18.7", "18.8")
+        self.files[("new", "clusters/_base/prod.yaml")] = base + "retention:\n  image: {repository: postgres}\n"
         code, summary, _ = self.run_gate([], [])
         self.assertEqual(code, 1)
         self.assertIn("`retention` : tag retiré, le chart fournit le sien", summary)
