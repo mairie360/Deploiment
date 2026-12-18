@@ -8,6 +8,14 @@ Collector configuration. The Cockpit token is read from the env
 extensions:
   health_check:
     endpoint: "0.0.0.0:13133"
+  {{- if include "observability.logsCollection" . }}
+  # Reading positions of the file receivers, kept on the node (MAIR-1362): a
+  # restarted collector goes on where it stopped, it neither loses nor repeats lines.
+  file_storage/logs:
+    directory: {{ .Values.logs.storage.mountPath | quote }}
+    create_directory: false
+    fsync: true
+  {{- end }}
 
 receivers:
   otlp:
@@ -16,6 +24,66 @@ receivers:
         endpoint: "0.0.0.0:4317"
       http:
         endpoint: "0.0.0.0:4318"
+  {{- if include "observability.logsCollection" . }}
+  # stdout of the containers (CRI format), read from the kubelet's files. The
+  # `container` operator joins the partial lines and sets k8s.namespace.name,
+  # k8s.pod.name, k8s.container.name... from the path. Only the instance's
+  # namespace and the listed ones; the collector's own output is left out, or
+  # each line it writes would be read again.
+  filelog/pods:
+    include:
+      {{- range (concat (list .Release.Namespace) .Values.logs.namespaces | uniq) }}
+      - {{ printf "%s/%s_*/*/*.log" $.Values.logs.podLogsPath . | quote }}
+      {{- end }}
+    exclude:
+      - {{ printf "%s/%s_%s-*/otel-collector/*.log" .Values.logs.podLogsPath .Release.Namespace (include "observability.fullname" .) | quote }}
+    include_file_path: true
+    start_at: {{ .Values.logs.startAt }}
+    storage: file_storage/logs
+    retry_on_failure:
+      enabled: true
+    operators:
+      - type: container
+        id: container-parser
+      - type: add
+        field: resource["log.source"]
+        value: pod
+  {{- if .Values.logs.hostFiles }}
+  # System logs of the machine (k3s and the kernel through the syslog, sshd
+  # through auth.log). The OpenTelemetry image ships no journalctl, so the
+  # journal is read through the files rsyslog writes from it.
+  filelog/host:
+    include:
+      {{- range .Values.logs.hostFiles }}
+      - {{ . | quote }}
+      {{- end }}
+    include_file_path: true
+    start_at: {{ .Values.logs.startAt }}
+    storage: file_storage/logs
+    retry_on_failure:
+      enabled: true
+    operators:
+      - type: add
+        field: resource["log.source"]
+        value: host
+  {{- end }}
+  {{- if .Values.logs.journald.enabled }}
+  # Only with an image that holds journalctl (`logs.journald.journalctlPath`).
+  journald:
+    directory: {{ .Values.logs.journald.directory | quote }}
+    journalctl_path: {{ .Values.logs.journald.journalctlPath | quote }}
+    storage: file_storage/logs
+    start_at: {{ .Values.logs.startAt }}
+    units:
+      {{- range .Values.logs.journald.units }}
+      - {{ . | quote }}
+      {{- end }}
+    operators:
+      - type: add
+        field: resource["log.source"]
+        value: journald
+  {{- end }}
+  {{- end }}
   {{- if .Values.usage.enabled }}
   # Usage ledgers of the APIs and BFFs (MAIR-501): closed periods, counts only.
   prometheus/usage:
@@ -139,6 +207,22 @@ processors:
           - {{ printf "set(datapoint.attributes[\"%s\"], resource.attributes[\"%s\"]) where resource.attributes[\"%s\"] != nil" . . . | toJson }}
           {{- end }}
   batch: {}
+  {{- if and (include "observability.logsCollection" .) .Values.logs.noise }}
+  # MAIR-1362: chatty lines that carry nothing worth the ingestion (probes,
+  # debug of the system components). Each rule: an optional namespace and
+  # container (exact / RE2) and a regex on the line.
+  filter/noisy-logs:
+    error_mode: ignore
+    logs:
+      log_record:
+        {{- range .Values.logs.noise }}
+        {{- $cond := list }}
+        {{- with .namespace }}{{ $cond = append $cond (printf "resource.attributes[\"k8s.namespace.name\"] == \"%s\"" (include "observability.ottlString" .)) }}{{ end }}
+        {{- with .container }}{{ $cond = append $cond (printf "IsMatch(resource.attributes[\"k8s.container.name\"], \"%s\")" (include "observability.ottlString" .)) }}{{ end }}
+        {{- $cond = append $cond (printf "IsMatch(body.string, \"%s\")" (include "observability.ottlString" .body)) }}
+        - {{ join " and " $cond | toJson }}
+        {{- end }}
+  {{- end }}
   {{- if .Values.logMasking.enabled }}
   # MAIR-498: masking of personal data (values `logMasking`, a copy of
   # Compliance_API's masking-patterns.yaml). Each OTTL string escapes `\` and
@@ -220,7 +304,7 @@ exporters:
   {{- end }}
 
 service:
-  extensions: [health_check]
+  extensions: [health_check{{ if include "observability.logsCollection" . }}, file_storage/logs{{ end }}]
   pipelines:
     traces:
       receivers: [otlp]
@@ -228,8 +312,8 @@ service:
       exporters: [otlphttp/cockpit-traces]
     {{- if .Values.cockpit.logsEndpoint }}
     logs:
-      receivers: [otlp]
-      processors: [memory_limiter{{ if .Values.logMasking.enabled }}, transform/mask-personal-data{{ end }}, resource, batch]
+      receivers: [otlp{{ if include "observability.logsCollection" . }}, filelog/pods{{ if .Values.logs.hostFiles }}, filelog/host{{ end }}{{ if .Values.logs.journald.enabled }}, journald{{ end }}{{ end }}]
+      processors: [memory_limiter{{ if and (include "observability.logsCollection" .) .Values.logs.noise }}, filter/noisy-logs{{ end }}{{ if .Values.logMasking.enabled }}, transform/mask-personal-data{{ end }}, resource, batch]
       exporters: [otlphttp/cockpit-logs]
     {{- end }}
     metrics:

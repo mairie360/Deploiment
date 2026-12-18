@@ -165,7 +165,8 @@ tests:
     asserts:
       - matchRegex:
           path: data["config.yaml"]
-          pattern: 'logs:\s+receivers: \[otlp\]\s+processors: \[memory_limiter, transform/mask-personal-data, resource, batch\]'
+          # MAIR-1362: the lines read from the pods and the host go through the same masking as the OTLP ones.
+          pattern: 'logs:\s+receivers: \[otlp, filelog/pods, filelog/host\]\s+processors: \[memory_limiter, filter/noisy-logs, transform/mask-personal-data, resource, batch\]'
       # Traces: the MAIR-501 allowlist drops the other attributes, then the kept values are masked.
       - matchRegex:
           path: data["config.yaml"]
