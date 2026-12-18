@@ -438,6 +438,67 @@ def chart_default(rev, path, read=sync.git_show):
     return {"repository": image.get("repository"), "tag": None if image.get("tag") is None else str(image["tag"])}
 
 
+def chart_workloads(rev, values, read=sync.git_show):
+    """{values path: {repository, tag, runs}} of every image the chart renders outside the
+    instances of APIs / BFFs / Fronts, at <rev> (MAIR-1459).
+
+    The subcharts' values (named by the umbrella's dependencies), then the umbrella's, then the
+    instance values, merged like Helm. `runs` is false when the path or one of its parents sets
+    `enabled: false`. None when the chart cannot be read.
+    """
+    try:
+        chart = yaml.safe_load(read(rev, "charts/mairie360-stack/Chart.yaml") or "") or {}
+        subcharts = [(dependency or {}).get("name") for dependency in chart.get("dependencies") or []]
+        merged = {}
+        for name in subcharts:
+            text = read(rev, "charts/mairie360-stack/charts/{}/values.yaml".format(name)) if name else None
+            if text is None:
+                return None
+            merged[name] = yaml.safe_load(text) or {}
+        if not merged:
+            return None
+        merged = sync.deep_merge(merged, yaml.safe_load(read(rev, "charts/mairie360-stack/values.yaml") or "") or {})
+    except yaml.YAMLError:
+        return None
+    merged = sync.deep_merge(merged, values)
+    found = {}
+    for path, slot in sync.image_slots(merged).items():
+        if ".instances." in path or path.split(".", 1)[0] not in subcharts:
+            continue
+        keys, node, runs = path.split("."), merged, True
+        for key in keys:
+            node = node.get(key) if isinstance(node, dict) else None
+            if isinstance(node, dict) and node.get("enabled") is False:
+                runs = False
+        found[path] = {"repository": slot["repository"], "tag": slot["tag"], "runs": runs}
+    return found
+
+
+def workload_changes(old, new, before, after, flagged):
+    """Chart workloads that run a new image, or start running, with no delivery to assess.
+
+    An image the values pin by tag at both revisions is the collector's (its tickets are read);
+    the paths `slot_changes` already reported are left out. Without both inventories, nothing.
+    """
+    if old is None or new is None:
+        return []
+    pinned_old, pinned_new = sync.image_slots(before), sync.image_slots(after)
+    found = []
+    for path in sorted(new):
+        now, was = new[path], old.get(path)
+        if path in flagged or not now["runs"]:
+            continue
+        if (pinned_old.get(path) or {}).get("tag") and (pinned_new.get(path) or {}).get("tag"):
+            continue
+        image = "{}:{}".format(now["repository"], now["tag"])
+        if was is None or not was["runs"]:
+            found.append("`{}` : charge de travail activée ({}), ses commits ne sont pas comparés".format(path, image))
+        elif (was["repository"], was["tag"]) != (now["repository"], now["tag"]) or None in (now["repository"], now["tag"]):
+            found.append("`{}` : image du chart changée ({}:{} -> {})".format(
+                path, was["repository"], was["tag"], image))
+    return found
+
+
 def node_at(values, path):
     """The mapping at a dotted values path, None when one of its keys is missing."""
     node = values
@@ -506,10 +567,14 @@ def gate(args, github, post, read=sync.git_show):
             moved = []
         else:
             moves, skipped = sync.collect("prod", args.current, args.promoted, github, read)
-            moved = slot_changes(sync.values_at(args.current, "prod", read),
-                                 sync.values_at(args.promoted, "prod", read),
+            before = sync.values_at(args.current, "prod", read)
+            after = sync.values_at(args.promoted, "prod", read)
+            moved = slot_changes(before, after,
                                  lambda path: chart_default(args.current, path, read),
                                  lambda path: chart_default(args.promoted, path, read))
+            flagged = {line.split("`")[1] for line in moved if line.startswith("`")}
+            moved += workload_changes(chart_workloads(args.current, before, read),
+                                      chart_workloads(args.promoted, after, read), before, after, flagged)
         registry = load_registry(read(args.promoted, "features.yaml") or "")
         enabled = prod_flags(sync.values_at(args.promoted, "prod", read))
     except (sync.UsageError, Refused) as exc:

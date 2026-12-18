@@ -348,6 +348,41 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("`retention` : tag retiré, le chart fournit le sien", summary)
 
+    def chart(self, rev, retention):
+        self.files[(rev, "charts/mairie360-stack/Chart.yaml")] = "dependencies:\n  - name: retention\n"
+        self.files[(rev, "charts/mairie360-stack/charts/retention/values.yaml")] = retention
+        self.files[(rev, "charts/mairie360-stack/values.yaml")] = "{}\n"
+
+    def test_a_chart_image_bumped_without_an_override_is_not_assessed(self):
+        base = PROD.format(enabled="[]", tag="1.0.0")
+        self.chart("old", "enabled: true\nimage: {repository: postgres, tag: 18.7-alpine}\n")
+        self.chart("new", "enabled: true\nimage: {repository: postgres, tag: 18.8-alpine}\n")
+        for rev in ("old", "new"):
+            self.files[(rev, "clusters/_base/prod.yaml")] = base
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`retention` : image du chart changée (postgres:18.7-alpine -> postgres:18.8-alpine)", summary)
+        # The same chart image at both revisions delivers nothing.
+        self.chart("new", "enabled: true\nimage: {repository: postgres, tag: 18.7-alpine}\n")
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 0, summary)
+
+    def test_a_workload_enabled_by_removing_its_settings_is_not_assessed(self):
+        base = PROD.format(enabled="[]", tag="1.0.0")
+        chart = "enabled: true\nimage: {repository: postgres, tag: 18.7-alpine}\n"
+        self.chart("old", chart)
+        self.chart("new", chart)
+        self.files[("old", "clusters/_base/prod.yaml")] = base + (
+            "retention:\n  enabled: false\n  image: {repository: postgres, tag: 18.7-alpine}\n")
+        self.files[("new", "clusters/_base/prod.yaml")] = base
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`retention` : charge de travail activée (postgres:18.7-alpine)", summary)
+        # Still disabled: nothing runs.
+        self.files[("new", "clusters/_base/prod.yaml")] = base + "retention:\n  enabled: false\n"
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 0, summary)
+
     def test_a_tag_moved_outside_the_mairie360_registry_is_not_assessed(self):
         # After an exception moved the image, its tags no longer describe the GitHub repository.
         def values(tag):
