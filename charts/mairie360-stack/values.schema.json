@@ -25,6 +25,15 @@
         },
         "elearningBucket": {},
         "emailFrom": {},
+        "features": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "all": { "type": "boolean" },
+            "enabled": { "type": "array", "items": { "type": "string" } },
+            "allForbidden": { "type": "boolean" }
+          }
+        },
         "imagePullSecret": {},
         "ingressController": {},
         "ingressNamespace": {},

@@ -19,9 +19,11 @@ tests:
     templates: [templates/network-policy.yaml]
     values:
       - ../../../clusters/mairie360/instances/staging/values.yaml
-    # staging runs the campaign test accounts: the prod base forbids them.
+    # staging runs the campaign test accounts and every feature flag: the prod base forbids both.
     set:
       liquibase.testAccounts.forbidden: false
+      global.features.allForbidden: false
+      global.features.enabled: []
     documentIndex: 0
     asserts:
       - contains: { path: spec.policyTypes, content: Egress }
@@ -127,6 +129,8 @@ tests:
       - ../../../clusters/mairie360/instances/staging/values.yaml
     set:
       liquibase.testAccounts.forbidden: false
+      global.features.allForbidden: false
+      global.features.enabled: []
       global.observability.enabled: true
       observability.cockpit.metricsEndpoint: https://11111111-1111-1111-1111-111111111111.metrics.cockpit.fr-par.scw.cloud/otlp/v1/metrics
       observability.cockpit.tracesEndpoint: https://11111111-1111-1111-1111-111111111111.traces.cockpit.fr-par.scw.cloud/otlp/v1/traces

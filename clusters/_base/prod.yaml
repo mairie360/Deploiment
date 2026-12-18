@@ -15,6 +15,16 @@
 # ============================================================================
 
 global:
+  # Feature flags (MAIR-1460, epic MAIR-1457): prod only turns on the flags of
+  # features.yaml whose tickets are all « Prêt » or « En prod » on the REC board.
+  # The list between the markers is written by `scripts/recette.py
+  # compute-features --write` (or by hand, the Promote gate checks it against
+  # Jira before prod moves). An empty list turns every flag off.
+  features:
+    allForbidden: true
+    # BEGIN features.enabled (scripts/recette.py)
+    enabled: []
+    # END features.enabled
   imagePullSecret: "ghcr-secret"
   # Ingress controller of this machine: "nginx" or "traefik" (MAIR-260).
   # Must match the Argo CD cluster label mairie360.fr/ingress set by ansible

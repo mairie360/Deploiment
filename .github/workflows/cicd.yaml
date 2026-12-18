@@ -153,8 +153,13 @@ jobs:
         run: python3 -m unittest discover -s tests/security -v
 
       # Jira acceptance tickets moved with the staging / prod branches.
-      - name: Test the Jira recette sync
-        run: python3 -m unittest discover -s tests/jira -v
+      - name: Test the Jira recette sync, the prod gate and the feature flags
+        run: |
+          python3 -m unittest discover -s tests/jira -v
+          # Promote runs this workflow on the promoted commit, which can predate MAIR-1457:
+          # a revision without these files has no flag configuration to check.
+          if [ -f tests/jira/n8n_nodes.test.mjs ]; then node --test tests/jira/n8n_nodes.test.mjs; fi
+          if [ -f scripts/recette.py ]; then ./scripts/recette.py check-features; fi
 
       # Every instance must start before argocd-image-updater's first pass
       # (MAIR-172): tags follow the image-updater's family for the env and

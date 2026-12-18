@@ -17,6 +17,10 @@
 # ============================================================================
 
 global:
+  # Feature flags (MAIR-1460): every flag is on here, the acceptance tests
+  # them before prod. Prod lists the validated ones (clusters/_base/prod.yaml).
+  features:
+    all: true
   # MAIR-620: OpenTelemetry Collector -> the instance's Cockpit data sources
   # (created by mairie360/Infra, orgs/mairie360). COCKPIT_TOKEN is sealed by
   # ansible from the vault (/mairie360/staging/cockpit-token, issued by Infra's

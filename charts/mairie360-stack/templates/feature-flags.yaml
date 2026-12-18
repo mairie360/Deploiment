@@ -1,0 +1,22 @@
+{{- /*
+MAIR-1460: checks global.features once (FEATURE_FLAGS of every API, BFF and
+front, templates/_helpers.tpl mairie360.featureFlags). Renders nothing.
+  - a flag is named after its feature, in kebab case, never after a ticket;
+  - `all` and `enabled` are exclusive;
+  - `allForbidden` (prod) refuses `all: true`: prod only turns on the flags
+    whose tickets passed the acceptance (scripts/recette.py).
+*/ -}}
+{{- $f := ((.Values.global | default dict).features | default dict) -}}
+{{- range ($f.enabled | default list) -}}
+{{- if or (not (regexMatch "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" (toString .))) (regexMatch "^mair-[0-9]+$" (toString .)) -}}
+{{- fail (printf "global.features.enabled: %q is not a feature name (kebab case, named after the feature, never a ticket number)" (toString .)) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $f.all $f.allForbidden -}}
+{{- fail "global.features.all is forbidden on this instance: prod enables only the flags listed in global.features.enabled (scripts/recette.py compute-features)" -}}
+{{- end -}}
+{{- if and $f.all ($f.enabled | default list) -}}
+{{- fail "global.features: set either all or enabled, not both" -}}
+{{- end -}}
+{{- /* An instance env entry named FEATURE_FLAGS is refused where the env renders, with the
+   subchart's context: mairie360.instanceEnv (_helpers.tpl). */ -}}

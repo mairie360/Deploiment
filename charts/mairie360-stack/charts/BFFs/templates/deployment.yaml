@@ -51,10 +51,11 @@ spec:
               containerPort: {{ $port }}
           env:
             {{- include "bffs.commonEnv" $ctx | nindent 12 }}
+            {{- include "mairie360.featureFlagsEnv" $ | nindent 12 }}
             - name: PORT
               value: {{ $port | quote }}
             {{- with $bffConfig.env }}
-            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- include "mairie360.instanceEnv" (dict "root" $ "env" . "where" (printf "BFFs.instances.%s.env" $bffName)) | nindent 12 }}
             {{- end }}
           livenessProbe:
             httpGet: { path: /health, port: http }

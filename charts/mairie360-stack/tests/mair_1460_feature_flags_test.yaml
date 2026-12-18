@@ -1,0 +1,143 @@
+suite: "MAIR-1460: every API, BFF and front gets FEATURE_FLAGS"
+# global.features turns into FEATURE_FLAGS (templates/_helpers.tpl, mairie360.featureFlags):
+# `*` in dev and staging, the validated list in prod, empty (every flag off) without configuration.
+values:
+  - ../../../clusters/_base/prod.yaml
+  - ../../../clusters/mairie360/instances/prod/values.yaml
+templates:
+  - charts/APIs/templates/deployment.yaml
+  - charts/BFFs/templates/deployment.yaml
+  - charts/Fronts/templates/deployment.yaml
+  - templates/feature-flags.yaml
+tests:
+  - it: without configuration every service gets an empty FEATURE_FLAGS (every flag off)
+    templates: [charts/APIs/templates/deployment.yaml, charts/BFFs/templates/deployment.yaml, charts/Fronts/templates/deployment.yaml]
+    set:
+      global.features: { all: false, allForbidden: true, enabled: [] }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FEATURE_FLAGS, value: "" }
+          count: 1
+
+  - it: prod passes the listed flags, sorted and deduplicated
+    templates: [charts/APIs/templates/deployment.yaml, charts/BFFs/templates/deployment.yaml, charts/Fronts/templates/deployment.yaml]
+    set:
+      global.features.enabled: [messaging-reactions, budget-tracking, messaging-reactions]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FEATURE_FLAGS, value: "budget-tracking,messaging-reactions" }
+          count: 1
+
+  - it: prod refuses to turn every flag on
+    template: templates/feature-flags.yaml
+    set:
+      global.features: { all: true, enabled: [] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "global.features.all is forbidden on this instance"
+
+  - it: an instance without the prohibition turns every flag on with `*`
+    templates: [charts/APIs/templates/deployment.yaml, charts/BFFs/templates/deployment.yaml, charts/Fronts/templates/deployment.yaml]
+    set:
+      global.features: { all: true, allForbidden: false, enabled: [] }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FEATURE_FLAGS, value: "*" }
+          count: 1
+
+  - it: all and a list are exclusive
+    template: templates/feature-flags.yaml
+    set:
+      global.features: { all: true, allForbidden: false, enabled: [budget-tracking] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "set either all or enabled, not both"
+
+  - it: a ticket number is not a flag name
+    template: templates/feature-flags.yaml
+    set:
+      global.features.enabled: [mair-1460]
+    asserts:
+      - failedTemplate:
+          errorPattern: "is not a feature name"
+
+  - it: a name that is not kebab case is refused
+    template: templates/feature-flags.yaml
+    set:
+      global.features.enabled: [Budget_Tracking]
+    asserts:
+      - failedTemplate:
+          errorPattern: "is not a feature name"
+
+  - it: an instance env cannot set FEATURE_FLAGS a second time
+    template: charts/BFFs/templates/deployment.yaml
+    set:
+      BFFs.instances.mairie360-bff.env: [{ name: FEATURE_FLAGS, value: budget-tracking }]
+    asserts:
+      - failedTemplate:
+          errorPattern: "BFFs.instances.mairie360-bff.env sets FEATURE_FLAGS"
+  - it: nor through a name that renders FEATURE_FLAGS
+    template: charts/APIs/templates/deployment.yaml
+    set:
+      APIs.instances.mairie360-api.env: [{ name: '{{ "FEATURE_FLAGS" }}', value: budget-tracking }]
+    asserts:
+      - failedTemplate:
+          errorPattern: "APIs.instances.mairie360-api.env sets FEATURE_FLAGS"
+  - it: a name is read with the subchart's own context, as the deployment renders it
+    template: charts/Fronts/templates/deployment.yaml
+    set:
+      global.features.enabled: []
+      Fronts.instances.mairie360-front.env:
+        - { name: '{{ if eq .Chart.Name "Fronts" }}CUSTOM_ENV{{ else }}FEATURE_FLAGS{{ end }}', value: x }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CUSTOM_ENV, value: x }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-front }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FEATURE_FLAGS, value: "" }
+          count: 1
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-front }
+  - it: nor through a name built by a template function
+    template: charts/Fronts/templates/deployment.yaml
+    set:
+      Fronts.instances.mairie360-front.env:
+        - { name: A, value: '{{ "x" }}' }
+        - { name: '{{ printf "FEATURE_%s" "FLAGS" }}', value: on }
+    asserts:
+      - failedTemplate:
+          errorPattern: "Fronts.instances.mairie360-front.env sets FEATURE_FLAGS"
+---
+suite: "MAIR-1460: dev turns every flag on"
+values:
+  - ../../../clusters/mairie360/instances/dev/values.yaml
+templates:
+  - charts/APIs/templates/deployment.yaml
+  - charts/BFFs/templates/deployment.yaml
+  - charts/Fronts/templates/deployment.yaml
+tests:
+  - it: dev services get FEATURE_FLAGS=*
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FEATURE_FLAGS, value: "*" }
+          count: 1
+---
+suite: "MAIR-1460: staging turns every flag on"
+values:
+  - ../../../clusters/mairie360/instances/staging/values.yaml
+templates:
+  - charts/APIs/templates/deployment.yaml
+  - charts/BFFs/templates/deployment.yaml
+  - charts/Fronts/templates/deployment.yaml
+tests:
+  - it: staging services get FEATURE_FLAGS=*
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FEATURE_FLAGS, value: "*" }
+          count: 1

@@ -49,6 +49,7 @@ spec:
               containerPort: {{ $port }}
           env:
             {{- include "fronts.commonEnv" $ | nindent 12 }}
+            {{- include "mairie360.featureFlagsEnv" $ | nindent 12 }}
             - name: PORT
               value: {{ $port | quote }}
             {{- include "fronts.trustIngressIpHeaders" (dict "root" $ "name" $frontName "config" $frontConfig) | nindent 12 }}
@@ -56,7 +57,7 @@ spec:
             {{- include "fronts.appVersion" (dict "root" $ "config" $frontConfig) | nindent 12 }}
             {{- include "fronts.authApiUrl" (dict "root" $ "name" $frontName "config" $frontConfig) | nindent 12 }}
             {{- with $frontConfig.env }}
-            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- include "mairie360.instanceEnv" (dict "root" $ "env" . "where" (printf "Fronts.instances.%s.env" $frontName)) | nindent 12 }}
             {{- end }}
           livenessProbe:
             httpGet: { path: {{ $frontConfig.probePath | default "/" }}, port: http }

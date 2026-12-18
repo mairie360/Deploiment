@@ -160,13 +160,69 @@ two tags (GitHub compare: `dev-/staging-<sha>` → that commit, `X.Y.Z-dev.N` / 
 commit of the image's `org.opencontainers.image.revision` label on GHCR (MAIR-1272), `X.Y.Z` → `vX.Y.Z`; `IMAGE_REPOS`
 maps image → repo, add a new service there) and posts their MAIR keys to the n8n workflow
 « Recette Jira : synchro des promotions Deploiment » (webhook `recette-jira-sync`, header
-`X-Auth-Header`). n8n holds the Jira credentials and moves the linked REC tickets forward:
-`A tester` → `Staging` → `En prod`, never backwards, never a ticket labelled `obsolete`, with a
-comment naming the promotion; its answer (plan, moved, unmatched) goes to the job summary. Triggered by a push (argocd-image-updater on `staging`) and by
+`X-Auth-Header`). n8n holds the Jira credentials and reads every key (MAIR-1458): a MAIR ticket
+moved to REC is found through its former key and is its own REC ticket, otherwise its linked REC
+tickets. Staging moves `A tester` → `Staging`; prod only `Prêt` → `En prod` (a delivered ticket
+still `A tester` / `Staging` stays and is listed as `unvalidated`, a warning in the summary); never
+backwards, never a ticket labelled `obsolete`, with a comment naming the promotion; its answer
+(plan, moved, unvalidated, unmatched) goes to the job summary. The code of the workflow's two
+decision nodes is copied in `n8n/recette-jira-sync/` and tested by `tests/jira/n8n_nodes.test.mjs`:
+change the node in n8n and the file together, then publish the workflow (n8n keeps a draft apart).
+Triggered by a push (argocd-image-updater on `staging`) and by
 the `jira` job of `Promote` (its own push uses GITHUB_TOKEN, which starts no workflow); not on a
 rollback. Secret `N8N_WEBHOOK_SECRET` (org): without it the summary lists the keys and nothing is
 sent; `--dry-run` (workflow_dispatch) asks n8n for its plan without moving anything. A branch move is not a deployment: staging is synced by hand in Argo CD.
 Tests: `tests/jira/` (CI).
+
+## Prod aligned with the acceptance (`scripts/recette.py`, epic MAIR-1457)
+
+Docs: `docs/en|fr/feature-flags.md`.
+
+- **Gate** (MAIR-1459): the `recette` job of `Promote` (target prod, not on a rollback; `promote`
+  needs it to succeed, and runs the same gate again right before its push, after the approval) runs `scripts/recette.py gate --current <prod> --promoted <commit>`: the MAIR
+  keys of the commits behind every image tag that moves (`collect` of jira-recette-sync.py, which
+  also records the Conventional Commits types per key) and their REC status through n8n
+  (`mode: status` + `dry_run`, read-only; an older workflow without `tickets` in its answer is
+  refused). Refused while a delivered key is neither « Prêt » nor « En prod » (no REC ticket = not
+  validated; `obsolete` REC tickets left out), except: every commit naming it is `ci` / `test` /
+  `docs` / `chore`, label `hors-recette` (MAIR or REC ticket), or it belongs to a flag prod keeps
+  off. A delivery the gate cannot read whole is refused as well (truncated GitHub comparison, new
+  image without a previous tag, tag without commit, image missing from `IMAGE_REPOS`, image whose
+  registry or path changed (tag of its own or the chart's), instance turned on with an unchanged tag,
+  tag moved on, or instance added with, an image name another instance uses, new instance of a
+  repository no running instance ran, image override or explicit tag removed when the chart image differs (`chart_default`), image
+  rendered by Helm for prod that changes or a workload that appears in the render, that does not move between the
+  two tags the collector compared for that image (`rendered_images`: `helm template --skip-tests` of every prod instance with its whole values
+  stack, `secrets.yaml` included, at both commits, every image field of every workload; a new prod
+  instance therefore needs the exception), tag moved outside
+  `ghcr.io/mairie360` (`slot_changes`, on
+  `sync.image_slots`, keyed by values path), first prod
+  promotion without a previous commit, where the prod flags are still checked); only an identical or
+  backward move (`sync.SAME_OR_BEHIND`) passes. Input `recette_exception` (the reason) turns those
+  refusals into a warning. Delivered non-exempt commits without a MAIR key are listed for the
+  approver, not refused (`unkeyed_changes`). Always refused:
+  n8n / Jira unreachable or `N8N_WEBHOOK_SECRET` missing, a prod flag unknown to `features.yaml` or
+  whose tickets are not all validated.
+- **Feature flags** (MAIR-1460): `features.yaml` (root) maps each flag (feature name, kebab case,
+  never a ticket) to `description` + `tickets`. The chart gives every API, BFF and front
+  `FEATURE_FLAGS` (`mairie360.featureFlagsEnv`, templates/_helpers.tpl; checks in
+  templates/feature-flags.yaml; `mairie360.instanceEnv` renders each instance `env` with its
+  subchart's context and refuses an entry that renders the name `FEATURE_FLAGS`): `global.features.all: true` → `*` (dev and staging values),
+  `enabled: [...]` → the comma-separated names (prod, `clusters/_base/prod.yaml`, between the
+  `# BEGIN features.enabled` / `# END features.enabled` markers, with `allForbidden: true`), nothing
+  → empty (every flag off). `scripts/recette.py compute-features [--write]` (or the manual workflow
+  `features-prod.yaml`) computes the prod list (flags whose tickets are all « Prêt » / « En prod »,
+  and lists the flags already on in prod whose tickets are all « En prod », to remove); commit it on main and promote.
+  `check-features` also refuses a prod instance (`clusters/*/instances/prod/`) that sets its own
+  `global.features`, an `image` or the `enabled` of an API / BFF / front instance (in `values.yaml`,
+  `images.yaml` or `secrets.yaml`): the gate only checks the flag list, the image tags and the
+  workloads of the base.
+  `scripts/recette.py check-features` runs in CI. Tests: `tests/jira/test_recette.py`,
+  `charts/mairie360-stack/tests/mair_1460_feature_flags_test.yaml`. A test that layers the staging
+  values over the prod base sets `global.features.allForbidden: false`, like
+  `liquibase.testAccounts.forbidden`.
+- The services read `FEATURE_FLAGS` once at startup (API_lib, bffs_lib and the fronts, MAIR-1461 to
+  MAIR-1463), so promoting an image never needs a rebuild to change what is on.
 
 ## GDPR decisions (`compliance/`, MAIR-294)
 

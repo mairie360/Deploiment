@@ -1,0 +1,19 @@
+# Feature flags registry (MAIR-1460, epic MAIR-1457 « Feature toggles alignés sur la recette »).
+#
+# Images are built once and promoted from dev to prod: a feature whose acceptance is not done
+# reaches prod with the promotion that carries it. Its code then checks a flag, and prod only
+# turns on the flags whose tickets all passed the acceptance (« Prêt » or « En prod » on the
+# REC board). Docs: docs/en/feature-flags.md (docs/fr/feature-flags.md).
+#
+#   <flag>:                  named after the feature, kebab case, never a ticket number
+#     description: <text>    what it turns on
+#     tickets: [MAIR-<n>]    every ticket of the feature
+#
+# A flag is only needed for a new feature or a visible change. It is removed (from the code,
+# this file and the prod list) once the feature is in prod.
+#
+# Where each environment stands: dev and staging turn every flag on (`global.features.all`);
+# prod lists the validated ones in clusters/_base/prod.yaml (`global.features.enabled`,
+# written by `scripts/recette.py compute-features --write`). The services read FEATURE_FLAGS
+# at startup: a flag nobody configured is off.
+features: {}

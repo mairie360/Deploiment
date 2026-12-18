@@ -17,6 +17,10 @@
 # ============================================================================
 
 global:
+  # Feature flags (MAIR-1460): every flag is on here, the acceptance tests
+  # them before prod. Prod lists the validated ones (clusters/_base/prod.yaml).
+  features:
+    all: true
   # Legal pages (MAIR-292): identity of the mairie to complete; retention and
   # subprocessors repeat compliance/mairie360/ (scripts/check-compliance.py).
   legal:

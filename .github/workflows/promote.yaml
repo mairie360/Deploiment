@@ -12,7 +12,10 @@ name: Promote
 #   target=prod     ref must be `staging`'s head, and scripts/verify.sh must
 #                   pass against the staging instance (job verify-staging),
 #                   and the fronts' global RGAA rate must reach the minimum
-#                   (job rgaa-global, scripts/rgaa-global.py)
+#                   (job rgaa-global, scripts/rgaa-global.py), and every
+#                   ticket the promotion delivers must have passed the
+#                   acceptance, and every flag prod turns on too
+#                   (job recette, scripts/recette.py, MAIR-1459/1460)
 #
 # That covers both the instances (chart, values, secrets) and bootstrap/
 # (cert-manager, sealed-secrets, ingress controller, ClusterIssuers): the
@@ -61,6 +64,10 @@ on:
         default: "50"
       rgaa_exception:
         description: Why this prod promotion accepts a global RGAA rate below 50 % (ticket of the fixes)
+        type: string
+        required: false
+      recette_exception:
+        description: Why this prod promotion delivers tickets not validated on the REC board (who decided, ticket)
         type: string
         required: false
 
@@ -324,9 +331,56 @@ jobs:
           fi
           ./scripts/rgaa-global.py gate --values clusters/_base/prod.yaml --min "$MIN_RATE" --summary "$GITHUB_STEP_SUMMARY"
 
+  # Acceptance of what prod would run (epic MAIR-1457): the MAIR tickets of the commits behind
+  # every image tag that moves, with their REC status read through n8n (read-only). Refused while
+  # a delivered ticket is neither « Prêt » nor « En prod », unless its commits are all ci / test /
+  # docs / chore, it carries the label `hors-recette`, or its code sits behind a flag prod keeps
+  # off (features.yaml). A delivery it cannot read whole (truncated comparison, new image, first
+  # prod promotion: the prod flags are still checked) is refused as well. recette_exception
+  # accepts both for this promotion, with its reason. A
+  # flag of the prod list whose tickets are not all validated, and Jira or n8n unreachable, are
+  # refused whatever the exception. docs/en/feature-flags.md.
+  recette:
+    name: Acceptance of the delivered tickets
+    needs: resolve
+    if: inputs.target == 'prod' && !inputs.rollback && needs.resolve.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # MAIR-1459: the gate compares what Helm renders for prod at both commits.
+      - name: Setup Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: v4.3.3
+
+      - name: Delivered tickets and prod flags against the REC board
+        env:
+          # The service repositories are public: the run's token reads their compares.
+          GH_TOKEN: ${{ github.token }}
+          N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
+          CURRENT: ${{ needs.resolve.outputs.current }}
+          PROMOTED: ${{ needs.resolve.outputs.promoted }}
+          EXCEPTION: ${{ inputs.recette_exception }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "${EXCEPTION// }" ]; then
+            echo "::warning title=Recette::exception requested for this promotion: $EXCEPTION"
+          fi
+          ./scripts/recette.py gate --current "$CURRENT" --promoted "$PROMOTED" \
+            --exception "$EXCEPTION" --run-url "$RUN_URL" --summary "$GITHUB_STEP_SUMMARY"
+
   promote:
     name: Advance the branch
-    needs: [resolve, secrets, validate, verify-staging, rgaa-global]
+    needs: [resolve, secrets, validate, verify-staging, rgaa-global, recette]
     # prod (unless rolling back) needs verify-staging to have passed; a
     # skipped verification only counts for staging and rollbacks.
     if: >-
@@ -334,6 +388,8 @@ jobs:
       && needs.validate.result != 'failure'
       && needs.secrets.result != 'failure'
       && needs.rgaa-global.result != 'failure'
+      && (needs.recette.result == 'success'
+          || (needs.recette.result == 'skipped' && (inputs.target != 'prod' || inputs.rollback)))
       && (needs.verify-staging.result == 'success'
           || (needs.verify-staging.result == 'skipped' && (inputs.target != 'prod' || inputs.rollback)))
     runs-on: ubuntu-latest
@@ -347,6 +403,29 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+
+      - name: Setup Helm
+        if: inputs.target == 'prod' && !inputs.rollback
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: v4.3.3
+
+      # [NOUVEAU] MAIR-1459: the recette job read the REC board before the approval, which can
+      # wait for hours while a ticket is moved back or relinked. The same gate runs again right
+      # before the push, so the branch only moves on what Jira says now.
+      - name: Delivered tickets against the REC board, again before the push
+        if: inputs.target == 'prod' && !inputs.rollback
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
+          CURRENT: ${{ needs.resolve.outputs.current }}
+          PROMOTED: ${{ needs.resolve.outputs.promoted }}
+          EXCEPTION: ${{ inputs.recette_exception }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ./scripts/recette.py gate --current "$CURRENT" --promoted "$PROMOTED" \
+            --exception "$EXCEPTION" --run-url "$RUN_URL" --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Push the branch
         env:
