@@ -201,6 +201,10 @@ observability:
   cockpit:
     metricsEndpoint: "https://16cb3a89-241f-4ff2-b039-0bd5def28da2.metrics.cockpit.fr-par.scw.cloud/otlp/v1/metrics"
     tracesEndpoint: "https://b5c3564a-5e39-4aad-afda-aa88489980be.traces.cockpit.fr-par.scw.cloud/otlp/v1/traces"
+  # MAIR-642: measured p95 138Mi, peak 152Mi over 7 days (the memory limiter keeps it under 80% of the limit).
+  resources:
+    requests: {memory: "160Mi", cpu: "20m"}
+    limits: {memory: "256Mi", cpu: "200m"}
 APIs:
   resources:
     requests: {memory: "24Mi", cpu: "50m"}
@@ -219,6 +223,10 @@ APIs:
     # the single BFF (refresh, logout) and mairie360-api only.
     auth-api:
       enabled: true
+      # MAIR-642: measured peak 67Mi, p95 55Mi over 7 days; CPU p95 0.003 core
+      resources:
+        requests: {memory: "56Mi", cpu: "10m"}
+        limits: {memory: "192Mi", cpu: "500m"}
       image: {repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.38"}
       allowFrom: ["login-front", "mairie360-bff", "mairie360-api"]
       env:
@@ -246,9 +254,9 @@ APIs:
       enabled: true
       image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.61"}
       allowFrom: ["mairie360-bff"]
-      # Five APIs in one process: the working set of the old ones added up.
+      # MAIR-642: measured peak 95Mi, p95 71Mi; CPU p95 0.018 core
       resources:
-        requests: {memory: "48Mi", cpu: "50m"}
+        requests: {memory: "80Mi", cpu: "25m"}
         limits: {memory: "384Mi", cpu: "1000m"}
       env:
       - name: PUBLIC_URL
@@ -318,8 +326,9 @@ BFFs:
       # A Rust binary: no NODE_* variable, and sized for what it uses
       # (a few tens of MiB) instead of the Node.js BFF profile above.
       runtime: rust
+      # MAIR-642: measured peak 61Mi, p95 60Mi; CPU p95 0.004 core
       resources:
-        requests: {memory: "32Mi", cpu: "20m"}
+        requests: {memory: "64Mi", cpu: "10m"}
         limits: {memory: "128Mi", cpu: "500m"}
       allowFrom: ["mairie360-front"]
       podSecurityContext:
@@ -344,6 +353,10 @@ Fronts:
     # and the origin it accepts as a return address.
     login-front:
       enabled: true
+      # MAIR-642: measured peak 161Mi, p95 160Mi (it was above its 48Mi request); CPU p95 0.033 core
+      resources:
+        requests: {memory: "160Mi", cpu: "25m"}
+        limits: {memory: "256Mi", cpu: "500m"}
       port: 5000
       image: {repository: ghcr.io/mairie360/login-front, tag: "3.0.0-dev.33"}
       # Static probe route (no page render, outside the middleware).
@@ -355,6 +368,10 @@ Fronts:
     # MAIRIE360_BFF_URL, LOGIN_FRONT_URL and COOKIE_DOMAIN, all derived.
     mairie360-front:
       enabled: true
+      # MAIR-642: measured peak 134Mi, p95 133Mi (it was above its 48Mi request); CPU p95 0.034 core
+      resources:
+        requests: {memory: "144Mi", cpu: "25m"}
+        limits: {memory: "256Mi", cpu: "500m"}
       port: 5008
       host: app
       image: {repository: ghcr.io/mairie360/mairie360-front, tag: "2.0.0-dev.43"}
