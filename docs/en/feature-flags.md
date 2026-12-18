@@ -34,7 +34,8 @@ in the job summary and **refuses** the promotion while one of them is neither «
 
 A delivery the gate cannot read whole is refused too, since its tickets were never checked: a
 comparison GitHub truncated (over 5 000 commits), a new image (no previous tag to compare with), a
-tag without a commit, an image missing from `IMAGE_REPOS`, and the very first prod promotion (no
+tag without a commit, an image missing from `IMAGE_REPOS`, an image whose registry or path changed
+under the same name (another artifact, whatever its tag), and the very first prod promotion (no
 previous `prod` commit; the prod flag list is still checked). An identical or backward move
 delivers nothing and passes.
 

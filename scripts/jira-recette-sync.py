@@ -148,9 +148,9 @@ def values_at(rev, env, read=git_show):
     return merged
 
 
-def images(values):
-    """{image name: tag} of every image block of the values."""
-    found = {}
+def image_blocks(values):
+    """[(repository, tag)] of every image block of the values that names a tag."""
+    found = []
 
     def walk(node, key):
         if isinstance(node, dict):
@@ -158,7 +158,7 @@ def images(values):
             if isinstance(image, dict) and image.get("tag") not in (None, ""):
                 repository = image.get("repository") or DEFAULT_IMAGES.get(key)
                 if repository:
-                    found[repository.rsplit("/", 1)[-1]] = str(image["tag"])
+                    found.append((str(repository), str(image["tag"])))
             for child_key, child in node.items():
                 walk(child, child_key)
         elif isinstance(node, list):
@@ -166,6 +166,19 @@ def images(values):
                 walk(child, key)
 
     walk(values, None)
+    return found
+
+
+def images(values):
+    """{image name: tag} of every image block of the values."""
+    return {repository.rsplit("/", 1)[-1]: tag for repository, tag in image_blocks(values)}
+
+
+def repositories(values):
+    """{image name: set of full repositories} of every image block of the values (MAIR-1459)."""
+    found = {}
+    for repository, _ in image_blocks(values):
+        found.setdefault(repository.rsplit("/", 1)[-1], set()).add(repository)
     return found
 
 

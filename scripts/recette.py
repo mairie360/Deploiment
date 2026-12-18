@@ -76,19 +76,36 @@ def num(key):
 # ------------------------------------------------------------------ registry
 
 class _UniqueKeyLoader(yaml.SafeLoader):
-    """SafeLoader refusing a key written twice in one mapping (the last one would silently win)."""
+    """SafeLoader refusing a key written twice in one mapping (the last one would silently win).
 
-    def construct_mapping(self, node, deep=False):
+    The keys are checked on the composed nodes, before any construction: expanding a merge
+    (`<<: *anchor`) rewrites the merged mapping nodes in place, and an inherited key would then
+    look written twice. Merge keys themselves are skipped: an explicit key may override them.
+    """
+
+    def construct_document(self, node):
+        _check_unique_keys(node, set())
+        return super().construct_document(node)
+
+
+def _check_unique_keys(node, visited):
+    if id(node) in visited:
+        return
+    visited.add(id(node))
+    if isinstance(node, yaml.MappingNode):
         seen = set()
-        for key_node, _ in node.value:
-            if key_node.tag == "tag:yaml.org,2002:merge":
-                continue  # `<<: *anchor`: SafeLoader merges it, an explicit key may override it
-            key = self.construct_object(key_node, deep=deep)
-            if key in seen:
-                raise yaml.constructor.ConstructorError(
-                    None, None, "duplicate key {!r}".format(key), key_node.start_mark)
-            seen.add(key)
-        return super().construct_mapping(node, deep)
+        for key_node, value_node in node.value:
+            if key_node.tag != "tag:yaml.org,2002:merge" and isinstance(key_node, yaml.ScalarNode):
+                key = (key_node.tag, key_node.value)
+                if key in seen:
+                    raise yaml.constructor.ConstructorError(
+                        None, None, "duplicate key {!r}".format(key_node.value), key_node.start_mark)
+                seen.add(key)
+            _check_unique_keys(key_node, visited)
+            _check_unique_keys(value_node, visited)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            _check_unique_keys(item, visited)
 
 
 def load_unique(text):
@@ -309,6 +326,19 @@ def unassessed(moves, skipped):
     return found
 
 
+def moved_repositories(before, after):
+    """Images whose registry or path changed between two prod values (MAIR-1459).
+
+    The collector compares tags by image name only: a repository moved under the same name and tag
+    would change what the cluster runs with no delivery to assess. Only names present on both sides
+    count: a new image is already an unassessed delivery of the collector.
+    """
+    old, new = sync.repositories(before), sync.repositories(after)
+    return ["`{}` : dépôt d'image changé ({} -> {})".format(
+                name, ", ".join(sorted(old[name])), ", ".join(sorted(new[name])))
+            for name in sorted(set(old) & set(new)) if old[name] != new[name]]
+
+
 def render_gate(rows, blocking, bad_flags, exception, skipped, note=None, unknown=()):
     lines = ["### Recette : tickets livrés par la promotion en prod", ""]
     if note:
@@ -350,8 +380,11 @@ def gate(args, github, post, read=sync.git_show):
         if first:
             # No previous prod commit: nothing to compare, but the flag list is still checked.
             moves, skipped = [], [("prod", "pas de commit `prod` précédent : livraisons non comparées")]
+            moved = []
         else:
             moves, skipped = sync.collect("prod", args.current, args.promoted, github, read)
+            moved = moved_repositories(sync.values_at(args.current, "prod", read),
+                                       sync.values_at(args.promoted, "prod", read))
         registry = load_registry(read(args.promoted, "features.yaml") or "")
         enabled = prod_flags(sync.values_at(args.promoted, "prod", read))
     except (sync.UsageError, Refused) as exc:
@@ -361,7 +394,7 @@ def gate(args, github, post, read=sync.git_show):
         print("::error title=Recette::{}".format(exc))
         return 1
     types = delivered(moves)
-    unknown = unassessed(moves, skipped)
+    unknown = unassessed(moves, skipped) + moved
     try:
         statuses = read_statuses(keys_to_read(types, registry, enabled), post, args.promoted, args.run_url)
     except sync.Error as exc:
@@ -487,8 +520,11 @@ def deployed_prod_flags():
     stale (a later promotion or rollback turned the flag off)."""
     path = os.path.relpath(PROD_VALUES, ROOT)
     try:
-        subprocess.run(["git", "-C", ROOT, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", "prod"],
-                       check=True, capture_output=True, timeout=60)
+        # Shallow fetch in a shallow clone (CI) only: in a full clone --depth would make it shallow.
+        shallow = subprocess.run(["git", "-C", ROOT, "rev-parse", "--is-shallow-repository"],
+                                 check=True, capture_output=True, text=True).stdout.strip() == "true"
+        subprocess.run(["git", "-C", ROOT, "fetch", "--quiet", "--no-tags"] + (["--depth=1"] if shallow else [])
+                       + ["origin", "prod"], check=True, capture_output=True, timeout=60)
         text = subprocess.run(["git", "-C", ROOT, "show", "FETCH_HEAD:" + path],
                               check=True, capture_output=True, text=True).stdout
     except (OSError, subprocess.SubprocessError):

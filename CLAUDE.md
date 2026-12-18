@@ -187,7 +187,8 @@ Docs: `docs/en|fr/feature-flags.md`.
   validated; `obsolete` REC tickets left out), except: every commit naming it is `ci` / `test` /
   `docs` / `chore`, label `hors-recette` (MAIR or REC ticket), or it belongs to a flag prod keeps
   off. A delivery the gate cannot read whole is refused as well (truncated GitHub comparison, new
-  image without a previous tag, tag without commit, image missing from `IMAGE_REPOS`, first prod
+  image without a previous tag, tag without commit, image missing from `IMAGE_REPOS`, image whose
+  registry or path changed under the same name, first prod
   promotion without a previous commit, where the prod flags are still checked); only an identical or
   backward move (`sync.SAME_OR_BEHIND`) passes. Input `recette_exception` (the reason) turns those
   refusals into a warning. Always refused:

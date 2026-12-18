@@ -205,6 +205,18 @@ class GateTest(unittest.TestCase):
         self.assertIn("Livraisons non évaluées", summary)
         self.assertIn("tag sans commit (None -> 1.1.0)", summary)
 
+    def test_a_moved_image_repository_is_not_assessed_and_refused(self):
+        # Same name and tag, another registry path: the cluster would run another artifact.
+        self.files[("new", "clusters/_base/prod.yaml")] = PROD.format(enabled="[]", tag="1.0.0").replace(
+            "ghcr.io/mairie360/mairie360-api", "ghcr.io/someone-else/mairie360-api")
+        code, summary, log = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`mairie360-api` : dépôt d'image changé (ghcr.io/mairie360/mairie360-api -> "
+                      "ghcr.io/someone-else/mairie360-api)", summary)
+        self.assertIn("::error title=Recette::livraisons non évaluées", log)
+        code, _, _ = self.run_gate([], [], exception="registre déplacé, image vérifiée à la main")
+        self.assertEqual(code, 0)
+
     def test_an_exception_accepts_deliveries_not_assessed(self):
         github = FakeGitHub(["feat: MAIR-10 a"], truncated=True)
         code, summary, log = self.run_gate(None, [status("MAIR-10", ("REC-5", "Prêt"))], github=github,
@@ -289,6 +301,18 @@ class RegistryTest(unittest.TestCase):
             prod.joinpath("values.yaml").write_text(
                 "base: &base {domain: example.org}\nglobal:\n  <<: *base\n  domain: other.org\n")
             self.assertEqual(recette.instance_overrides(pattern), [])
+            # Nor when the merged mapping itself holds a merge (PyYAML rewrites it while expanding).
+            prod.joinpath("values.yaml").write_text(
+                "global:\n  auth:\n    base: &base {domain: example.org}\n"
+                "    override: &override {<<: *base, domain: other.org}\n  <<: *override\n")
+            self.assertEqual(recette.instance_overrides(pattern), [])
+
+    def test_a_key_written_twice_is_refused(self):
+        with self.assertRaises(recette.yaml.YAMLError):
+            recette.load_unique("a: 1\nb: {c: 1, c: 2}\n")
+        with self.assertRaises(recette.yaml.YAMLError):
+            recette.load_unique("base: &b {x: 1}\nm: {<<: *b, y: 1, y: 2}\n")
+        self.assertEqual(recette.load_unique("base: &b {x: 1}\nm: {<<: *b, x: 2}\n")["m"], {"x": 2})
 
     def test_prod_never_turns_every_flag_on(self):
         with self.assertRaises(recette.Refused):
@@ -356,6 +380,38 @@ features:
                 recette.REGISTRY, recette.PROD_VALUES = orig[0], orig[1]
                 os.environ.clear()
                 os.environ.update(orig[2])
+
+    def test_reading_the_deployed_list_never_makes_a_full_clone_shallow(self):
+        import subprocess
+
+        def git(*cmd, cwd):
+            return subprocess.run(["git", *cmd], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp, "work")
+            work.mkdir()
+            git("init", "-q", "-b", "main", cwd=work)
+            git("config", "user.email", "t@example.invalid", cwd=work)
+            git("config", "user.name", "t", cwd=work)
+            values = work / "clusters" / "_base" / "prod.yaml"
+            values.parent.mkdir(parents=True)
+            for n in range(3):
+                values.write_text(PROD.format(enabled='["budget-tracking"]' if n else "[]", tag="1.0.{}".format(n)))
+                git("add", "-A", cwd=work)
+                git("commit", "-qm", "c{}".format(n), cwd=work)
+                if n == 1:
+                    git("branch", "prod", cwd=work)
+            git("clone", "-q", "--bare", str(work), str(Path(tmp, "origin.git")), cwd=tmp)
+            clone = Path(tmp, "clone")
+            git("clone", "-q", str(Path(tmp, "origin.git")), str(clone), cwd=tmp)
+            saved = recette.ROOT, recette.PROD_VALUES
+            recette.ROOT, recette.PROD_VALUES = str(clone), str(clone / "clusters" / "_base" / "prod.yaml")
+            try:
+                self.assertEqual(recette.deployed_prod_flags(), ["budget-tracking"])
+            finally:
+                recette.ROOT, recette.PROD_VALUES = saved
+            self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=clone), "false")
+            self.assertEqual(git("rev-list", "--count", "main", cwd=clone), "3")
 
     def test_compute_features_keeps_the_file_when_the_markers_are_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
