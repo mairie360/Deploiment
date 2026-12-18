@@ -20,6 +20,11 @@ ticket livré encore `A tester` ou `Staging` reste à sa place et apparaît dans
 livré sans validation. Jamais en arrière, jamais un ticket `obsolete`. Le code des deux nœuds de
 décision est copié et testé dans `n8n/recette-jira-sync/`.
 
+Les liens sont lus au moment de la synchro, pas à la livraison. Avant de relancer à la main une
+synchro interrompue (`workflow_dispatch`, d'abord en `--dry-run`), vérifier sur le board REC que
+chaque ticket REC listé est toujours celui de cette livraison : une clé reliée entre-temps ferait
+avancer le nouveau ticket REC.
+
 ## 2. La promotion en prod est refusée tant qu'un ticket livré n'est pas validé (MAIR-1459)
 
 Le job `recette` de `Promote` (cible prod, hors retour arrière) lance `scripts/recette.py gate` :

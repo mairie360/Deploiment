@@ -19,6 +19,10 @@ Staging moves `A tester` → `Staging`. Prod only moves `Prêt` → `En prod`: a
 validation. Never backwards, never a ticket labelled `obsolete`. The code of the two decision nodes
 is kept and tested in `n8n/recette-jira-sync/`.
 
+The links are read when the sync runs, not at delivery. Before re-running an interrupted sync by
+hand (`workflow_dispatch`, `--dry-run` first), check on the REC board that each listed REC ticket
+is still the one of that delivery: a key relinked since then would move the new REC ticket.
+
 ## 2. The prod promotion is refused while a delivered ticket is not validated (MAIR-1459)
 
 The `recette` job of `Promote` (target prod, not on a rollback) runs `scripts/recette.py gate`: the
