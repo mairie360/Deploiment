@@ -89,8 +89,8 @@ the **Prod feature flags** workflow (manual, the patch is in its summary) or loc
 `N8N_WEBHOOK_SECRET=… scripts/recette.py compute-features --write`, commit it on `main`, then
 promote: the list travels main → staging → prod like any change, and the `recette` gate checks it
 again before prod moves. `scripts/recette.py check-features` (CI) checks the registry and that the
-prod list only names declared flags, and that no prod instance sets `global.features` or an image of its own
-(every prod instance runs the list and the images of the base); the chart refuses `all: true` in prod and names that are not
+prod list only names declared flags, and that no prod instance sets `global.features`, an image or the `enabled` of a workload of its own
+(every prod instance runs the list, the images and the workloads of the base); the chart refuses `all: true` in prod and names that are not
 kebab case or look like a ticket. The computation also lists the flags already on in prod whose
 tickets are all « En prod »: remove them from the code and from `features.yaml`. A flag never turned
 on is not proposed, since « En prod » only says the image was delivered; "on in prod" is read from

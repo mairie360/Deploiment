@@ -208,8 +208,9 @@ Docs: `docs/en|fr/feature-flags.md`.
   `features-prod.yaml`) computes the prod list (flags whose tickets are all « Prêt » / « En prod »,
   and lists the flags already on in prod whose tickets are all « En prod », to remove); commit it on main and promote.
   `check-features` also refuses a prod instance (`clusters/*/instances/prod/`) that sets its own
-  `global.features` or an `image` (in `values.yaml`, `images.yaml` or `secrets.yaml`): the gate only
-  checks the flag list and the image tags of the base.
+  `global.features`, an `image` or the `enabled` of an API / BFF / front instance (in `values.yaml`,
+  `images.yaml` or `secrets.yaml`): the gate only checks the flag list, the image tags and the
+  workloads of the base.
   `scripts/recette.py check-features` runs in CI. Tests: `tests/jira/test_recette.py`,
   `charts/mairie360-stack/tests/mair_1460_feature_flags_test.yaml`. A test that layers the staging
   values over the prod base sets `global.features.allForbidden: false`, like

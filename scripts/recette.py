@@ -340,7 +340,10 @@ def slot_changes(before, after):
     found = []
     for path in sorted(new):
         slot, prev = new[path], old.get(path, {})
-        if prev and prev.get("repository") != slot["repository"]:
+        # A block without a tag of its own runs the chart's tag: only its repository can move it,
+        # also when the block itself is new (the chart default image ran before).
+        if (prev and prev.get("repository") != slot["repository"]) or (
+                not prev and slot["repository"] and not slot["tag"]):
             found.append("`{}` : dépôt d'image changé ({} -> {})".format(
                 path, prev.get("repository") or "défaut du chart", slot["repository"] or "défaut du chart"))
         if slot["enabled"] is True and prev.get("enabled") is not True and prev:
@@ -507,9 +510,9 @@ def _sets_an_image(values):
 
 
 def instance_overrides(pattern=None):
-    """Prod instance files that set `global.features` or an image: the gate checks the flag list of
-    clusters/_base/prod.yaml and the image tags of the mairie360 instance, which the base holds for
-    every prod instance, so an instance must not diverge from it."""
+    """Prod instance files that set `global.features`, an image or the `enabled` of a workload: the
+    gate checks the flag list, the image tags and the workloads of the mairie360 instance, which the
+    base holds for every prod instance, so an instance must not diverge from it."""
     found = []
     for directory in sorted(glob.glob(pattern or PROD_INSTANCES)):
         for name in ("values.yaml", "images.yaml", "secrets.yaml"):  # every file the AppSet layers
@@ -523,6 +526,12 @@ def instance_overrides(pattern=None):
                 found.append("{} sets global.features: prod flags live in clusters/_base/prod.yaml only".format(relpath))
             if _sets_an_image(values):
                 found.append("{} sets an image: prod images live in clusters/_base/prod.yaml only".format(relpath))
+            for chart in ("APIs", "BFFs", "Fronts"):
+                instances = ((values.get(chart) or {}) if isinstance(values, dict) else {}).get("instances")
+                for instance, cfg in (instances.items() if isinstance(instances, dict) else ()):
+                    if isinstance(cfg, dict) and "enabled" in cfg:
+                        found.append("{} turns {}.instances.{} on or off: prod workloads live in "
+                                     "clusters/_base/prod.yaml only".format(relpath, chart, instance))
     return found
 
 

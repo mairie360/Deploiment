@@ -226,6 +226,15 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("`retention` : dépôt d'image changé (défaut du chart -> docker.io/x/postgres)", summary)
 
+    def test_a_repository_only_block_added_where_the_chart_default_ran(self):
+        base = PROD.format(enabled="[]", tag="1.0.0")
+        self.files[("new", "clusters/_base/prod.yaml")] = base + "retention:\n  image: {repository: docker.io/x/postgres}\n"
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`retention` : dépôt d'image changé (défaut du chart -> docker.io/x/postgres)", summary)
+        code, _, _ = self.run_gate([], [], exception="image retention vérifiée à la main")
+        self.assertEqual(code, 0)
+
     def test_an_instance_turned_on_is_not_assessed(self):
         base = PROD.format(enabled="[]", tag="1.0.0")
         extra = "BFFs:\n  instances:\n    old-bff:\n      enabled: {}\n" \
@@ -348,6 +357,11 @@ class RegistryTest(unittest.TestCase):
             prod.joinpath("values.yaml").write_text(
                 "APIs:\n  instances:\n    core-api:\n      image: {tag: 9.9.9}\n")
             self.assertEqual(len(recette.instance_overrides(pattern)), 1)
+            # Nor turn a workload on: the gate reads the workloads of the base only.
+            prod.joinpath("values.yaml").write_text("BFFs:\n  instances:\n    old-bff: {enabled: true}\n")
+            self.assertEqual(len(recette.instance_overrides(pattern)), 1)
+            prod.joinpath("values.yaml").write_text("global:\n  jwt: {signing: {enabled: true}}\n")
+            self.assertEqual(recette.instance_overrides(pattern), [])
             # A YAML merge key is read as SafeLoader reads it, not as a duplicate.
             prod.joinpath("values.yaml").write_text(
                 "base: &base {domain: example.org}\nglobal:\n  <<: *base\n  domain: other.org\n")
