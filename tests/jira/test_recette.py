@@ -211,11 +211,50 @@ class GateTest(unittest.TestCase):
             "ghcr.io/mairie360/mairie360-api", "ghcr.io/someone-else/mairie360-api")
         code, summary, log = self.run_gate([], [])
         self.assertEqual(code, 1)
-        self.assertIn("`mairie360-api` : dépôt d'image changé (ghcr.io/mairie360/mairie360-api -> "
+        self.assertIn("`APIs.instances.mairie360-api` : dépôt d'image changé (ghcr.io/mairie360/mairie360-api -> "
                       "ghcr.io/someone-else/mairie360-api)", summary)
         self.assertIn("::error title=Recette::livraisons non évaluées", log)
         code, _, _ = self.run_gate([], [], exception="registre déplacé, image vérifiée à la main")
         self.assertEqual(code, 0)
+
+    def test_a_repository_without_a_tag_of_its_own_is_compared_too(self):
+        # retention takes its tag from the chart: setting only its repository runs another image.
+        old = PROD.format(enabled="[]", tag="1.0.0")
+        self.files[("old", "clusters/_base/prod.yaml")] = old + "retention:\n  image: {}\n"
+        self.files[("new", "clusters/_base/prod.yaml")] = old + "retention:\n  image: {repository: docker.io/x/postgres}\n"
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`retention` : dépôt d'image changé (défaut du chart -> docker.io/x/postgres)", summary)
+
+    def test_an_instance_turned_on_is_not_assessed(self):
+        base = PROD.format(enabled="[]", tag="1.0.0")
+        extra = "BFFs:\n  instances:\n    old-bff:\n      enabled: {}\n" \
+                "      image: {{ repository: ghcr.io/mairie360/old-bff, tag: \"2.0.0\" }}\n"
+        self.files[("old", "clusters/_base/prod.yaml")] = base + extra.format("false")
+        self.files[("new", "clusters/_base/prod.yaml")] = base + extra.format("true")
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`BFFs.instances.old-bff` : instance activée", summary)
+
+    def test_a_tag_hidden_behind_another_instance_of_the_same_image_is_not_assessed(self):
+        def values(first, second):
+            return ("global: {{features: {{allForbidden: true, enabled: []}}}}\nAPIs:\n  instances:\n"
+                    "    a: {{ image: {{ repository: ghcr.io/mairie360/mairie360-api, tag: \"{}\" }} }}\n"
+                    "    b: {{ image: {{ repository: ghcr.io/mairie360/mairie360-api, tag: \"{}\" }} }}\n"
+                    ).format(first, second)
+        self.files[("old", "clusters/_base/prod.yaml")] = values("1.0.0", "1.0.0")
+        self.files[("new", "clusters/_base/prod.yaml")] = values("1.1.0", "1.0.0")
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`APIs.instances.a` : l'image `mairie360-api` sert aussi une autre instance", summary)
+
+    def test_commits_without_a_ticket_are_listed_for_the_approver(self):
+        code, summary, log = self.run_gate(["fix: something without a ticket", "chore(deps): bump"], [])
+        self.assertEqual(code, 0)
+        self.assertIn("Commits sans ticket MAIR", summary)
+        self.assertIn("`mairie360-api` : fix: something without a ticket", summary)
+        self.assertNotIn("chore(deps): bump", summary)
+        self.assertIn("::warning title=Recette::1 commit(s) sans ticket MAIR", log)
 
     def test_an_exception_accepts_deliveries_not_assessed(self):
         github = FakeGitHub(["feat: MAIR-10 a"], truncated=True)

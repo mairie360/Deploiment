@@ -73,19 +73,43 @@ tests:
           errorPattern: "is not a feature name"
 
   - it: an instance env cannot set FEATURE_FLAGS a second time
-    template: templates/feature-flags.yaml
+    template: charts/BFFs/templates/deployment.yaml
     set:
       BFFs.instances.mairie360-bff.env: [{ name: FEATURE_FLAGS, value: budget-tracking }]
     asserts:
       - failedTemplate:
           errorPattern: "BFFs.instances.mairie360-bff.env sets FEATURE_FLAGS"
   - it: nor through a name that renders FEATURE_FLAGS
-    template: templates/feature-flags.yaml
+    template: charts/APIs/templates/deployment.yaml
     set:
       APIs.instances.mairie360-api.env: [{ name: '{{ "FEATURE_FLAGS" }}', value: budget-tracking }]
     asserts:
       - failedTemplate:
           errorPattern: "APIs.instances.mairie360-api.env sets FEATURE_FLAGS"
+  - it: a name is read with the subchart's own context, as the deployment renders it
+    template: charts/Fronts/templates/deployment.yaml
+    set:
+      Fronts.instances.mairie360-front.env:
+        - { name: '{{ if eq .Chart.Name "Fronts" }}CUSTOM_ENV{{ else }}FEATURE_FLAGS{{ end }}', value: x }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CUSTOM_ENV, value: x }
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-front }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FEATURE_FLAGS, value: "" }
+          count: 1
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-mairie360-front }
+  - it: nor through a name built by a template function
+    template: charts/Fronts/templates/deployment.yaml
+    set:
+      Fronts.instances.mairie360-front.env:
+        - { name: A, value: '{{ "x" }}' }
+        - { name: '{{ printf "FEATURE_%s" "FLAGS" }}', value: on }
+    asserts:
+      - failedTemplate:
+          errorPattern: "Fronts.instances.mairie360-front.env sets FEATURE_FLAGS"
 ---
 suite: "MAIR-1460: dev turns every flag on"
 values:

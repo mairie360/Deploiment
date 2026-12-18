@@ -188,16 +188,20 @@ Docs: `docs/en|fr/feature-flags.md`.
   `docs` / `chore`, label `hors-recette` (MAIR or REC ticket), or it belongs to a flag prod keeps
   off. A delivery the gate cannot read whole is refused as well (truncated GitHub comparison, new
   image without a previous tag, tag without commit, image missing from `IMAGE_REPOS`, image whose
-  registry or path changed under the same name, first prod
+  registry or path changed (tag of its own or the chart's), instance turned on with an unchanged tag,
+  tag moved on one of several instances sharing an image name (`slot_changes`, on
+  `sync.image_slots`, keyed by values path), first prod
   promotion without a previous commit, where the prod flags are still checked); only an identical or
   backward move (`sync.SAME_OR_BEHIND`) passes. Input `recette_exception` (the reason) turns those
-  refusals into a warning. Always refused:
+  refusals into a warning. Delivered non-exempt commits without a MAIR key are listed for the
+  approver, not refused (`unkeyed_changes`). Always refused:
   n8n / Jira unreachable or `N8N_WEBHOOK_SECRET` missing, a prod flag unknown to `features.yaml` or
   whose tickets are not all validated.
 - **Feature flags** (MAIR-1460): `features.yaml` (root) maps each flag (feature name, kebab case,
   never a ticket) to `description` + `tickets`. The chart gives every API, BFF and front
   `FEATURE_FLAGS` (`mairie360.featureFlagsEnv`, templates/_helpers.tpl; checks in
-  templates/feature-flags.yaml, which also refuses an instance `env` entry named `FEATURE_FLAGS`): `global.features.all: true` → `*` (dev and staging values),
+  templates/feature-flags.yaml; `mairie360.instanceEnv` renders each instance `env` with its
+  subchart's context and refuses an entry that renders the name `FEATURE_FLAGS`): `global.features.all: true` → `*` (dev and staging values),
   `enabled: [...]` → the comma-separated names (prod, `clusters/_base/prod.yaml`, between the
   `# BEGIN features.enabled` / `# END features.enabled` markers, with `allForbidden: true`), nothing
   → empty (every flag off). `scripts/recette.py compute-features [--write]` (or the manual workflow

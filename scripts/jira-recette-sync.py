@@ -174,11 +174,31 @@ def images(values):
     return {repository.rsplit("/", 1)[-1]: tag for repository, tag in image_blocks(values)}
 
 
-def repositories(values):
-    """{image name: set of full repositories} of every image block of the values (MAIR-1459)."""
+def image_slots(values):
+    """{values path: {repository, tag, enabled}} of every image block, tagged or not (MAIR-1459).
+
+    The path names where the block sits ("APIs.instances.core-api", "retention"), so two instances
+    of one image stay apart. repository / tag / enabled are the values' own, None when the block
+    leaves them to the chart.
+    """
     found = {}
-    for repository, _ in image_blocks(values):
-        found.setdefault(repository.rsplit("/", 1)[-1], set()).add(repository)
+
+    def walk(node, path):
+        if isinstance(node, dict):
+            image = node.get("image")
+            if isinstance(image, dict):
+                found[".".join(path)] = {
+                    "repository": image.get("repository"),
+                    "tag": None if image.get("tag") in (None, "") else str(image["tag"]),
+                    "enabled": node.get("enabled"),
+                }
+            for child_key, child in node.items():
+                walk(child, path + [str(child_key)])
+        elif isinstance(node, list):
+            for index, child in enumerate(node):
+                walk(child, path + [str(index)])
+
+    walk(values, [])
     return found
 
 
@@ -342,7 +362,9 @@ def collect(env, before_rev, after_rev, github, read=git_show, revision=image_re
             skipped.append((name, "{} ({} -> {})".format(SAME_OR_BEHIND, old_tag, new_tag)))
             continue
         moves.append({"image": name, "repo": repo, "old": old_tag, "new": new_tag,
-                      "keys": keys_of(messages), "types": key_types(messages), "truncated": truncated})
+                      "keys": keys_of(messages), "types": key_types(messages), "truncated": truncated,
+                      "unkeyed": [(message or "").splitlines()[0] for message in messages
+                                  if message and not KEY.search(message)]})
     return moves, skipped
 
 

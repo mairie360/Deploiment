@@ -290,6 +290,20 @@ checked once by templates/feature-flags.yaml. Takes the root context of any char
 {{- if $f.all -}}*{{- else -}}{{ $f.enabled | default list | uniq | sortAlpha | join "," }}{{- end -}}
 {{- end -}}
 
+{{- /* The env list of an API, BFF or front instance, rendered through tpl with the subchart's
+   own context (MAIR-1460). FEATURE_FLAGS comes from global.features only: an entry that renders
+   to that name would add a second value the prod gate never checked, so it fails the render.
+   dict "root" $ "env" <list> "where" "<Chart>.instances.<name>.env" */ -}}
+{{- define "mairie360.instanceEnv" -}}
+{{- $rendered := tpl (toYaml .env) .root -}}
+{{- range ($rendered | fromYamlArray) -}}
+{{- if and (kindIs "map" .) (eq (toString (.name | default "")) "FEATURE_FLAGS") -}}
+{{- fail (printf "%s sets FEATURE_FLAGS: it is rendered from global.features only" $.where) -}}
+{{- end -}}
+{{- end -}}
+{{- $rendered -}}
+{{- end -}}
+
 {{- define "mairie360.featureFlagsEnv" -}}
 - name: FEATURE_FLAGS
   value: {{ include "mairie360.featureFlags" . | quote }}

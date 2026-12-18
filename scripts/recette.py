@@ -326,20 +326,46 @@ def unassessed(moves, skipped):
     return found
 
 
-def moved_repositories(before, after):
-    """Images whose registry or path changed between two prod values (MAIR-1459).
+def slot_changes(before, after):
+    """Deliveries the collector does not see, between two prod values (MAIR-1459).
 
-    The collector compares tags by image name only: a repository moved under the same name and tag
-    would change what the cluster runs with no delivery to assess. Only names present on both sides
-    count: a new image is already an unassessed delivery of the collector.
+    The collector compares tags by image name. Three changes would run something new in prod with
+    no delivery to assess: a repository changed under the same name (with or without a tag of its
+    own: a block may take its tag from the chart), an instance turned on whose tag did not move,
+    and a tag that moved on one of several instances sharing an image name (the inventory by name
+    keeps only one of them).
     """
-    old, new = sync.repositories(before), sync.repositories(after)
-    return ["`{}` : dépôt d'image changé ({} -> {})".format(
-                name, ", ".join(sorted(old[name])), ", ".join(sorted(new[name])))
-            for name in sorted(set(old) & set(new)) if old[name] != new[name]]
+    old, new = sync.image_slots(before), sync.image_slots(after)
+    by_name_old, by_name_new = sync.images(before), sync.images(after)
+    found = []
+    for path in sorted(new):
+        slot, prev = new[path], old.get(path, {})
+        if prev and prev.get("repository") != slot["repository"]:
+            found.append("`{}` : dépôt d'image changé ({} -> {})".format(
+                path, prev.get("repository") or "défaut du chart", slot["repository"] or "défaut du chart"))
+        if slot["enabled"] is True and prev.get("enabled") is not True and prev:
+            found.append("`{}` : instance activée, ses commits ne sont pas comparés".format(path))
+        if prev and slot["tag"] and prev.get("tag") != slot["tag"]:
+            repository = slot["repository"] or sync.DEFAULT_IMAGES.get(path.rsplit(".", 1)[-1])
+            name = (repository or "").rsplit("/", 1)[-1]
+            if by_name_new.get(name) != slot["tag"] or by_name_old.get(name) != prev.get("tag"):
+                found.append("`{}` : l'image `{}` sert aussi une autre instance, ce tag n'est pas comparé ({} -> {})"
+                             .format(path, name, prev.get("tag"), slot["tag"]))
+    return found
 
 
-def render_gate(rows, blocking, bad_flags, exception, skipped, note=None, unknown=()):
+def unkeyed_changes(moves):
+    """Commits that change what users see and name no MAIR ticket (MAIR-1459).
+
+    The gate can only check a ticket a commit names. These are listed for the Prod approver, not
+    refused: services still merge `fix:` / `perf:` commits without a key, and requiring one is a
+    team decision.
+    """
+    return ["`{}` : {}".format(move["image"], line) for move in moves for line in move.get("unkeyed") or []
+            if sync.commit_type(line) not in EXEMPT_TYPES]
+
+
+def render_gate(rows, blocking, bad_flags, exception, skipped, note=None, unknown=(), unkeyed=()):
     lines = ["### Recette : tickets livrés par la promotion en prod", ""]
     if note:
         lines += ["> {}".format(note), ""]
@@ -351,6 +377,9 @@ def render_gate(rows, blocking, bad_flags, exception, skipped, note=None, unknow
     same = [(n, why) for n, why in skipped if why.startswith(sync.SAME_OR_BEHIND)]
     if same:
         lines += ["", "Images ignorées :", ""] + ["- `{}` : {}".format(n, why) for n, why in same]
+    if unkeyed:
+        lines += ["", "Commits sans ticket MAIR (non vérifiés, à relire avant d'approuver) :", ""] + [
+            "- {}".format(u) for u in unkeyed]
     if bad_flags:
         lines += ["", "Liste des flags de prod refusée :", ""] + ["- {}".format(p) for p in bad_flags]
     if unknown:
@@ -383,8 +412,8 @@ def gate(args, github, post, read=sync.git_show):
             moved = []
         else:
             moves, skipped = sync.collect("prod", args.current, args.promoted, github, read)
-            moved = moved_repositories(sync.values_at(args.current, "prod", read),
-                                       sync.values_at(args.promoted, "prod", read))
+            moved = slot_changes(sync.values_at(args.current, "prod", read),
+                                 sync.values_at(args.promoted, "prod", read))
         registry = load_registry(read(args.promoted, "features.yaml") or "")
         enabled = prod_flags(sync.values_at(args.promoted, "prod", read))
     except (sync.UsageError, Refused) as exc:
@@ -405,7 +434,10 @@ def gate(args, github, post, read=sync.git_show):
         return 1
     rows, blocking, bad_flags = decide(types, registry, enabled, statuses)
     exception = (args.exception or "").strip()
-    args.write(render_gate(rows, blocking, bad_flags, exception, skipped, unknown=unknown))
+    unkeyed = unkeyed_changes(moves)
+    args.write(render_gate(rows, blocking, bad_flags, exception, skipped, unknown=unknown, unkeyed=unkeyed))
+    if unkeyed:
+        print("::warning title=Recette::{} commit(s) sans ticket MAIR livrés".format(len(unkeyed)))
     for problem in bad_flags:
         print("::error title=Recette::{}".format(problem))
     level = "warning" if exception else "error"

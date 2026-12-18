@@ -18,15 +18,5 @@ front, templates/_helpers.tpl mairie360.featureFlags). Renders nothing.
 {{- if and $f.all ($f.enabled | default list) -}}
 {{- fail "global.features: set either all or enabled, not both" -}}
 {{- end -}}
-{{- /* FEATURE_FLAGS is rendered from global.features only: an instance env entry
-   would add a second value the prod gate never checked (MAIR-1460). The name is compared as it
-   renders, since the deployments pass the env list through tpl. */ -}}
-{{- range $chart := list "APIs" "BFFs" "Fronts" -}}
-{{- range $name, $cfg := ((index $.Values $chart | default dict).instances | default dict) -}}
-{{- range (($cfg | default dict).env | default list) -}}
-{{- if eq (tpl (toString (.name | default "")) $) "FEATURE_FLAGS" -}}
-{{- fail (printf "%s.instances.%s.env sets FEATURE_FLAGS: it is rendered from global.features only" $chart $name) -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
+{{- /* An instance env entry named FEATURE_FLAGS is refused where the env renders, with the
+   subchart's context: mairie360.instanceEnv (_helpers.tpl). */ -}}

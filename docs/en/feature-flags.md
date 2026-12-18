@@ -39,9 +39,14 @@ in the job summary and **refuses** the promotion while one of them is neither «
 A delivery the gate cannot read whole is refused too, since its tickets were never checked: a
 comparison GitHub truncated (over 5 000 commits), a new image (no previous tag to compare with), a
 tag without a commit, an image missing from `IMAGE_REPOS`, an image whose registry or path changed
-under the same name (another artifact, whatever its tag), and the very first prod promotion (no
-previous `prod` commit; the prod flag list is still checked). An identical or backward move
-delivers nothing and passes.
+(another artifact, whatever its tag, including a block that takes its tag from the chart), an
+instance turned on while its tag stays, a tag moved on one of several instances sharing an image
+name, and the very first prod promotion (no previous `prod` commit; the prod flag list is still
+checked). An identical or backward move delivers nothing and passes.
+
+The gate only checks the tickets the commits name. Delivered commits that name no MAIR ticket and
+are not `ci` / `test` / `docs` / `chore` are listed in the summary for the Prod approver, without
+refusing the promotion: services still merge such `fix:` / `perf:` commits.
 
 `recette_exception` (the reason, who decided, the ticket) accepts the blocking tickets and the
 deliveries not assessed for this promotion only: the run writes it in its summary and as a warning. Refused whatever the exception:

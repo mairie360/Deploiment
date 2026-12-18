@@ -41,9 +41,16 @@ dans le résumé du job et **refuse** la promotion tant que l'un d'eux n'est ni 
 Une livraison que le contrôle ne peut pas lire en entier est refusée aussi, car ses tickets n'ont
 pas été vérifiés : une comparaison tronquée par GitHub (plus de 5 000 commits), une nouvelle image
 (pas de tag précédent à comparer), un tag sans commit, une image absente d'`IMAGE_REPOS`, une image
-dont le registre ou le chemin a changé sous le même nom (un autre artefact, quel que soit son tag), et la
-toute première promotion en prod (pas de commit `prod` précédent ; la liste des flags de prod est
-quand même vérifiée). Un retour en arrière ou un même commit ne livre rien et passe.
+dont le registre ou le chemin a changé (un autre artefact, quel que soit son tag, y compris un bloc
+qui prend son tag dans le chart), une instance activée dont le tag ne bouge pas, un tag déplacé sur
+une des instances qui partagent un nom d'image, et la toute première promotion en prod (pas de
+commit `prod` précédent ; la liste des flags de prod est quand même vérifiée). Un retour en arrière
+ou un même commit ne livre rien et passe.
+
+Le contrôle ne vérifie que les tickets que les commits nomment. Les commits livrés qui ne nomment
+aucun ticket MAIR et ne sont pas `ci` / `test` / `docs` / `chore` sont listés dans le résumé pour
+l'approbateur de la prod, sans refuser la promotion : les services mergent encore de tels commits
+`fix:` / `perf:`.
 
 `recette_exception` (la raison, qui a décidé, le ticket) accepte les tickets bloquants et les
 livraisons non évaluées pour cette seule promotion : le run l'écrit dans son résumé et en avertissement. Refusé quelle que soit
