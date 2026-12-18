@@ -31,7 +31,9 @@ Le job `recette` de `Promote` (cible prod, hors retour arrière) lance `scripts/
 les tickets MAIR livrés par la promotion (même comparaison que la synchro, entre la `prod` actuelle
 et le commit promu) et leur statut REC, lu via n8n (`mode: status`, lecture seule). Il les liste
 dans le résumé du job et **refuse** la promotion tant que l'un d'eux n'est ni « Prêt » ni
-« En prod ». Un ticket pas encore déplacé vers REC compte comme non validé. Exemptés :
+« En prod ». Le job `promote` relance le même contrôle après l'approbation de la prod, juste avant
+le push : le board peut changer pendant l'attente. Un ticket pas encore déplacé vers REC compte
+comme non validé. Exemptés :
 
 - un ticket dont tous les commits livrés sont `ci`, `test`, `docs` ou `chore` ;
 - un ticket portant le label `hors-recette` (alignements de release, travail purement technique),
@@ -43,7 +45,10 @@ pas été vérifiés : une comparaison tronquée par GitHub (plus de 5 000 commi
 (pas de tag précédent à comparer), un tag sans commit, une image absente d'`IMAGE_REPOS`, une image
 dont le registre ou le chemin a changé (un autre artefact, quel que soit son tag, y compris un bloc
 qui prend son tag dans le chart), une instance activée dont le tag ne bouge pas, un tag déplacé (ou une instance ajoutée) sur
-une des instances qui partagent un nom d'image, une nouvelle instance d'un dépôt qui ne tournait pas, et la toute première promotion en prod (pas de
+une des instances qui partagent un nom d'image, une nouvelle instance d'un dépôt
+qu'aucune instance active ne faisait tourner (une instance désactivée ne compte pas), une surcharge
+d'image ou un tag explicite retiré (le chart fournit alors le sien), un tag déplacé dans un dépôt
+hors de `ghcr.io/mairie360` (ses commits ne sont pas ceux du dépôt GitHub comparé), et la toute première promotion en prod (pas de
 commit `prod` précédent ; la liste des flags de prod est quand même vérifiée). Un retour en arrière
 ou un même commit ne livre rien et passe.
 

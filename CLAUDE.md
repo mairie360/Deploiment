@@ -179,7 +179,7 @@ Tests: `tests/jira/` (CI).
 Docs: `docs/en|fr/feature-flags.md`.
 
 - **Gate** (MAIR-1459): the `recette` job of `Promote` (target prod, not on a rollback; `promote`
-  needs it to succeed) runs `scripts/recette.py gate --current <prod> --promoted <commit>`: the MAIR
+  needs it to succeed, and runs the same gate again right before its push, after the approval) runs `scripts/recette.py gate --current <prod> --promoted <commit>`: the MAIR
   keys of the commits behind every image tag that moves (`collect` of jira-recette-sync.py, which
   also records the Conventional Commits types per key) and their REC status through n8n
   (`mode: status` + `dry_run`, read-only; an older workflow without `tickets` in its answer is
@@ -190,7 +190,8 @@ Docs: `docs/en|fr/feature-flags.md`.
   image without a previous tag, tag without commit, image missing from `IMAGE_REPOS`, image whose
   registry or path changed (tag of its own or the chart's), instance turned on with an unchanged tag,
   tag moved on, or instance added with, an image name another instance uses, new instance of a
-  repository no instance ran (`slot_changes`, on
+  repository no running instance ran, image override or explicit tag removed, tag moved outside
+  `ghcr.io/mairie360` (`slot_changes`, on
   `sync.image_slots`, keyed by values path), first prod
   promotion without a previous commit, where the prod flags are still checked); only an identical or
   backward move (`sync.SAME_OR_BEHIND`) passes. Input `recette_exception` (the reason) turns those

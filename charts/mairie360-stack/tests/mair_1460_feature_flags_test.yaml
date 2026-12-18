@@ -89,6 +89,7 @@ tests:
   - it: a name is read with the subchart's own context, as the deployment renders it
     template: charts/Fronts/templates/deployment.yaml
     set:
+      global.features.enabled: []
       Fronts.instances.mairie360-front.env:
         - { name: '{{ if eq .Chart.Name "Fronts" }}CUSTOM_ENV{{ else }}FEATURE_FLAGS{{ end }}', value: x }
     asserts:

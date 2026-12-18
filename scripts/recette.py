@@ -60,6 +60,8 @@ TICKET = re.compile(r"^MAIR-\d+$")
 # Commit types that never change what a user sees (MAIR-1459).
 EXEMPT_TYPES = {"ci", "test", "docs", "chore"}
 EXEMPT_LABEL = "hors-recette"
+# Images built by mairie360/CICD from the GitHub repositories of IMAGE_REPOS (MAIR-1459).
+TRUSTED_REGISTRY = "ghcr.io/mairie360/"
 VALIDATED = {"Prêt", "En prod"}
 BEGIN = "# BEGIN features.enabled (scripts/recette.py)"
 END = "# END features.enabled"
@@ -329,12 +331,14 @@ def unassessed(moves, skipped):
 def slot_changes(before, after):
     """Deliveries the collector does not see, between two prod values (MAIR-1459).
 
-    The collector compares tags by image name. Three changes would run something new in prod with
+    The collector compares tags by image name. These changes would run something new in prod with
     no delivery to assess: a repository changed under the same name (with or without a tag of its
-    own: a block may take its tag from the chart), an instance turned on whose tag did not move,
-    a tag that moved on, or an instance added with, an image name another instance also uses
-    (the inventory by name keeps only one of them), and a new instance of a repository no instance
-    ran (same name and tag as another image, from another registry).
+    own: a block may take its tag from the chart), an image override or an explicit tag removed
+    (the chart's own then runs), an instance turned on whose tag did not move, a tag that moved
+    on, or an instance added with, an image name another instance also uses (the inventory by
+    name keeps only one of them), a new instance of a repository no running instance ran, and a
+    tag that moved in a repository outside ghcr.io/mairie360 (its commits are not those of the
+    GitHub repository the comparison reads).
     """
     old, new = sync.image_slots(before), sync.image_slots(after)
     by_name_old, by_name_new = sync.images(before), sync.images(after)
@@ -342,10 +346,27 @@ def slot_changes(before, after):
     def effective(path, slot):
         return slot.get("repository") or sync.DEFAULT_IMAGES.get(path.rsplit(".", 1)[-1])
 
-    ran_before = {effective(path, slot) for path, slot in old.items()} - {None}
+    def runs(slot):
+        return slot.get("enabled") is not False
+
+    # Only what ran is evidence: a disabled instance pinned to an image never ran it.
+    ran_before = {effective(path, slot) for path, slot in old.items() if runs(slot)} - {None}
     found = []
+    for path in sorted(set(old) - set(new)):
+        prev = old[path]
+        if not runs(prev) or not (prev["repository"] or prev["tag"]):
+            continue
+        node = node_at(after, path)
+        if node is None and ".instances." in path:
+            continue  # the instance is gone: it stops running, nothing new runs
+        if isinstance(node, dict) and node.get("enabled") is False:
+            continue
+        found.append("`{}` : surcharge d'image retirée ({}:{} -> défaut du chart)".format(
+            path, prev["repository"] or "défaut du chart", prev["tag"] or "défaut du chart"))
     for path in sorted(new):
         slot, prev = new[path], old.get(path, {})
+        if not runs(slot):
+            continue
         if not prev and slot["tag"] and effective(path, slot) and effective(path, slot) not in ran_before:
             # A new instance of a repository no instance ran: by name and tag it may look like one.
             found.append("`{}` : nouvelle instance d'un dépôt qui ne tournait pas ({})".format(
@@ -356,11 +377,17 @@ def slot_changes(before, after):
                 not prev and slot["repository"] and not slot["tag"]):
             found.append("`{}` : dépôt d'image changé ({} -> {})".format(
                 path, prev.get("repository") or "défaut du chart", slot["repository"] or "défaut du chart"))
+        if prev.get("tag") and not slot["tag"]:
+            found.append("`{}` : tag retiré, le chart fournit le sien ({} -> défaut du chart)".format(
+                path, prev["tag"]))
         if slot["enabled"] is True and prev.get("enabled") is not True and prev:
             found.append("`{}` : instance activée, ses commits ne sont pas comparés".format(path))
         if slot["tag"] and prev.get("tag") != slot["tag"]:
-            repository = slot["repository"] or sync.DEFAULT_IMAGES.get(path.rsplit(".", 1)[-1])
-            name = (repository or "").rsplit("/", 1)[-1]
+            repository = effective(path, slot) or ""
+            name = repository.rsplit("/", 1)[-1]
+            if name in sync.IMAGE_REPOS and not repository.startswith(TRUSTED_REGISTRY):
+                found.append("`{}` : image hors de {}, ses commits ne sont pas ceux de {} ({} -> {})".format(
+                    path, TRUSTED_REGISTRY.rstrip("/"), sync.IMAGE_REPOS[name], prev.get("tag"), slot["tag"]))
             # A new instance too: when another instance of its image name is read after it.
             hidden_now = by_name_new.get(name) != slot["tag"]
             hidden_before = bool(prev) and by_name_old.get(name) != prev.get("tag")
@@ -368,6 +395,16 @@ def slot_changes(before, after):
                 found.append("`{}` : l'image `{}` sert aussi une autre instance, ce tag n'est pas comparé ({} -> {})"
                              .format(path, name, prev.get("tag"), slot["tag"]))
     return found
+
+
+def node_at(values, path):
+    """The mapping at a dotted values path, None when one of its keys is missing."""
+    node = values
+    for key in path.split("."):
+        if not isinstance(node, dict) or key not in node:
+            return None
+        node = node[key]
+    return node
 
 
 def unkeyed_changes(moves):

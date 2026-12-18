@@ -29,7 +29,9 @@ The `recette` job of `Promote` (target prod, not on a rollback) runs `scripts/re
 MAIR tickets the promotion delivers (same compare as the sync, between the current `prod` and the
 promoted commit) and their REC status, read through n8n (`mode: status`, read-only). It lists them
 in the job summary and **refuses** the promotion while one of them is neither « Prêt » nor
-« En prod ». A ticket not moved to REC yet counts as not validated. Exempted:
+« En prod ». The `promote` job runs the same gate again after the Prod approval, right before the
+push: the board can change while the approval waits. A ticket not moved to REC yet counts as not
+validated. Exempted:
 
 - a ticket whose delivered commits are all `ci`, `test`, `docs` or `chore`;
 - a ticket labelled `hors-recette` (release alignments, purely technical work), on the MAIR ticket
@@ -41,7 +43,10 @@ comparison GitHub truncated (over 5 000 commits), a new image (no previous tag t
 tag without a commit, an image missing from `IMAGE_REPOS`, an image whose registry or path changed
 (another artifact, whatever its tag, including a block that takes its tag from the chart), an
 instance turned on while its tag stays, a tag moved on (or an instance added with) an image
-name another instance also uses, a new instance of a repository no instance ran, and the very first prod promotion (no previous `prod` commit; the prod flag list is still
+name another instance also uses, a new instance of a repository no running instance ran (a disabled one does not
+count), an image override or an explicit tag removed (the chart's own then runs), a tag moved in a
+repository outside `ghcr.io/mairie360` (its commits are not those of the GitHub repository the
+comparison reads), and the very first prod promotion (no previous `prod` commit; the prod flag list is still
 checked). An identical or backward move delivers nothing and passes.
 
 The gate only checks the tickets the commits name. Delivered commits that name no MAIR ticket and

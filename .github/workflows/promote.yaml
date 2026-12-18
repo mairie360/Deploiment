@@ -398,6 +398,23 @@ jobs:
         with:
           fetch-depth: 0
 
+      # [NOUVEAU] MAIR-1459: the recette job read the REC board before the approval, which can
+      # wait for hours while a ticket is moved back or relinked. The same gate runs again right
+      # before the push, so the branch only moves on what Jira says now.
+      - name: Delivered tickets against the REC board, again before the push
+        if: inputs.target == 'prod' && !inputs.rollback
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
+          CURRENT: ${{ needs.resolve.outputs.current }}
+          PROMOTED: ${{ needs.resolve.outputs.promoted }}
+          EXCEPTION: ${{ inputs.recette_exception }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ./scripts/recette.py gate --current "$CURRENT" --promoted "$PROMOTED" \
+            --exception "$EXCEPTION" --run-url "$RUN_URL" --summary "$GITHUB_STEP_SUMMARY"
+
       - name: Push the branch
         env:
           TARGET: ${{ inputs.target }}

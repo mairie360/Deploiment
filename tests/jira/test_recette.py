@@ -285,6 +285,62 @@ class GateTest(unittest.TestCase):
         code, summary, _ = self.run_gate([], [])
         self.assertEqual(code, 0)
 
+    def test_a_disabled_instance_is_no_evidence_that_its_image_ran(self):
+        one = ("global: {features: {allForbidden: true, enabled: []}}\nAPIs:\n  instances:\n"
+               "    old: { enabled: false, image: { repository: ghcr.io/other/mairie360-api, tag: \"1.0.0\" } }\n"
+               "    b: { image: { repository: ghcr.io/mairie360/mairie360-api, tag: \"1.0.0\" } }\n")
+        two = one + "    c: { enabled: true, image: { repository: ghcr.io/other/mairie360-api, tag: \"1.0.0\" } }\n"
+        self.files[("old", "clusters/_base/prod.yaml")] = one
+        self.files[("new", "clusters/_base/prod.yaml")] = two
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`APIs.instances.c` : nouvelle instance d'un dépôt qui ne tournait pas "
+                      "(ghcr.io/other/mairie360-api)", summary)
+
+    def test_an_image_override_removed_runs_the_chart_default(self):
+        base = PROD.format(enabled="[]", tag="1.0.0")
+        self.files[("old", "clusters/_base/prod.yaml")] = base + (
+            "retention:\n  image: {repository: postgres, tag: 18.6-alpine}\n")
+        self.files[("new", "clusters/_base/prod.yaml")] = base
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`retention` : surcharge d'image retirée (postgres:18.6-alpine -> défaut du chart)", summary)
+        # Turning the CronJob off with it runs nothing new.
+        self.files[("new", "clusters/_base/prod.yaml")] = base + "retention:\n  enabled: false\n"
+        code, _, _ = self.run_gate([], [])
+        self.assertEqual(code, 0)
+
+    def test_an_instance_removed_with_its_image_runs_nothing_new(self):
+        one = ("global: {features: {allForbidden: true, enabled: []}}\nAPIs:\n  instances:\n"
+               "    b: { image: { repository: ghcr.io/mairie360/mairie360-api, tag: \"1.0.0\" } }\n")
+        self.files[("old", "clusters/_base/prod.yaml")] = one + (
+            "    gone: { image: { repository: ghcr.io/mairie360/core-api, tag: \"3.0.0\" } }\n")
+        self.files[("new", "clusters/_base/prod.yaml")] = one
+        code, summary, _ = self.run_gate([], [])
+        self.assertNotIn("surcharge d'image retirée", summary)
+        self.assertEqual(code, 0)
+
+    def test_an_explicit_tag_removed_runs_the_chart_tag(self):
+        base = PROD.format(enabled="[]", tag="1.0.0")
+        self.files[("old", "clusters/_base/prod.yaml")] = base + (
+            "retention:\n  image: {repository: postgres, tag: 18.6-alpine}\n")
+        self.files[("new", "clusters/_base/prod.yaml")] = base + "retention:\n  image: {repository: postgres}\n"
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`retention` : tag retiré, le chart fournit le sien (18.6-alpine -> défaut du chart)", summary)
+
+    def test_a_tag_moved_outside_the_mairie360_registry_is_not_assessed(self):
+        # After an exception moved the image, its tags no longer describe the GitHub repository.
+        def values(tag):
+            return PROD.format(enabled="[]", tag=tag).replace(
+                "ghcr.io/mairie360/mairie360-api", "ghcr.io/someone-else/mairie360-api")
+        self.files[("old", "clusters/_base/prod.yaml")] = values("1.0.0")
+        self.files[("new", "clusters/_base/prod.yaml")] = values("1.1.0")
+        code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt"))])
+        self.assertEqual(code, 1)
+        self.assertIn("`APIs.instances.mairie360-api` : image hors de ghcr.io/mairie360, ses commits ne sont pas "
+                      "ceux de Mairie360_API (1.0.0 -> 1.1.0)", summary)
+
     def test_commits_without_a_ticket_are_listed_for_the_approver(self):
         code, summary, log = self.run_gate(["fix: something without a ticket", "chore(deps): bump"], [])
         self.assertEqual(code, 0)
