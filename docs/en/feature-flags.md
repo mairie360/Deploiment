@@ -44,9 +44,11 @@ tag without a commit, an image missing from `IMAGE_REPOS`, an image whose regist
 (another artifact, whatever its tag, including a block that takes its tag from the chart), an
 instance turned on while its tag stays, a tag moved on (or an instance added with) an image
 name another instance also uses, a new instance of a repository no running instance ran (a disabled one does not
-count), an image override or an explicit tag removed when the chart's own image differs (or is unknown), a
-chart workload whose image changes in the chart or that starts running (an `enabled: false` removed;
-the values, the umbrella's and the subcharts' defaults are merged at each commit), a tag moved in a
+count), an image override or an explicit tag removed when the chart's own image differs (or is unknown), an
+image Helm renders for prod that changes, or a workload that appears in the render, with no tag the
+collector compared (`helm template` of the prod instance at both commits: every rendering condition
+and every image field, `waitImage` or CloudNativePG's `imageName` included; a chart that cannot be
+rendered is refused), a tag moved in a
 repository outside `ghcr.io/mairie360` (its commits are not those of the GitHub repository the
 comparison reads), and the very first prod promotion (no previous `prod` commit; the prod flag list is still
 checked). An identical or backward move delivers nothing and passes.

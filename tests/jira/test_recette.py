@@ -3,6 +3,7 @@ import importlib.util
 import io
 import os
 import tempfile
+import shutil
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -66,12 +67,9 @@ class GateTest(unittest.TestCase):
             ("old", "clusters/_base/prod.yaml"): PROD.format(enabled="[]", tag="1.0.0"),
             ("new", "clusters/_base/prod.yaml"): PROD.format(enabled="[]", tag="1.1.0"),
             ("new", "features.yaml"): REGISTRY,
-            # A chart without subcharts: no chart image to compare unless a test adds one.
-            ("old", "charts/mairie360-stack/Chart.yaml"): "dependencies: []\n",
-            ("new", "charts/mairie360-stack/Chart.yaml"): "dependencies: []\n",
-            ("old", "charts/mairie360-stack/values.yaml"): "{}\n",
-            ("new", "charts/mairie360-stack/values.yaml"): "{}\n",
         }
+        # The Helm render of each commit (rendered_images): nothing unless a test adds it.
+        self.renders = {"old": {}, "new": {}}
         self.calls = []
 
     def tearDown(self):
@@ -89,7 +87,7 @@ class GateTest(unittest.TestCase):
         args.current = current
         with redirect_stdout(io.StringIO()) as out:
             code = recette.gate(args, github or FakeGitHub(messages), post,
-                                lambda rev, path: self.files.get((rev, path)))
+                                lambda rev, path: self.files.get((rev, path)), lambda rev: self.renders[rev])
         return code, "".join(args.out), out.getvalue()
 
     def test_a_delivered_ticket_not_validated_blocks(self):
@@ -353,38 +351,47 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("`retention` : tag retiré, le chart fournit le sien", summary)
 
-    def chart(self, rev, retention):
-        self.files[(rev, "charts/mairie360-stack/Chart.yaml")] = "dependencies:\n  - name: retention\n"
-        self.files[(rev, "charts/mairie360-stack/charts/retention/values.yaml")] = retention
-        self.files[(rev, "charts/mairie360-stack/values.yaml")] = "{}\n"
+    def render(self, rev, *workloads):
+        """Fake Helm render of <rev>: (workload, container path, image) triples."""
+        self.renders[rev] = {}
+        for workload, path, image in workloads:
+            self.renders[rev][workload] = None
+            self.renders[rev]["{} {}".format(workload, path)] = image
 
     def test_a_chart_image_bumped_without_an_override_is_not_assessed(self):
-        base = PROD.format(enabled="[]", tag="1.0.0")
-        self.chart("old", "enabled: true\nimage: {repository: postgres, tag: 18.7-alpine}\n")
-        self.chart("new", "enabled: true\nimage: {repository: postgres, tag: 18.8-alpine}\n")
-        for rev in ("old", "new"):
-            self.files[(rev, "clusters/_base/prod.yaml")] = base
+        retention = ("CronJob/prod-retention", "spec.jobTemplate.spec.template.spec.containers.retention.image")
+        self.render("old", retention + ("postgres:18.7-alpine",))
+        self.render("new", retention + ("postgres:18.8-alpine",))
         code, summary, _ = self.run_gate([], [])
         self.assertEqual(code, 1)
-        self.assertIn("`retention` : image du chart changée (postgres:18.7-alpine -> postgres:18.8-alpine)", summary)
-        # The same chart image at both revisions delivers nothing.
-        self.chart("new", "enabled: true\nimage: {repository: postgres, tag: 18.7-alpine}\n")
+        self.assertIn("`CronJob/prod-retention spec.jobTemplate.spec.template.spec.containers.retention.image` : "
+                      "image rendue changée (postgres:18.7-alpine -> postgres:18.8-alpine)", summary)
+        # The same rendered image at both revisions delivers nothing.
+        self.render("new", retention + ("postgres:18.7-alpine",))
         code, summary, _ = self.run_gate([], [])
         self.assertEqual(code, 0, summary)
 
-    def test_a_workload_enabled_by_removing_its_settings_is_not_assessed(self):
-        base = PROD.format(enabled="[]", tag="1.0.0")
-        chart = "enabled: true\nimage: {repository: postgres, tag: 18.7-alpine}\n"
-        self.chart("old", chart)
-        self.chart("new", chart)
-        self.files[("old", "clusters/_base/prod.yaml")] = base + (
-            "retention:\n  enabled: false\n  image: {repository: postgres, tag: 18.7-alpine}\n")
-        self.files[("new", "clusters/_base/prod.yaml")] = base
+    def test_an_image_field_not_named_image_is_compared(self):
+        # liquibase.waitImage renders as the wait-for-db init container of the migration Job.
+        job = ("Job/prod-liquibase", "spec.template.spec.initContainers.wait-for-db.image")
+        self.render("old", job + ("postgres:18.7-alpine",))
+        self.render("new", job + ("postgres:18.8-alpine",))
         code, summary, _ = self.run_gate([], [])
         self.assertEqual(code, 1)
-        self.assertIn("`retention` : charge de travail activée (postgres:18.7-alpine)", summary)
-        # Still disabled: nothing runs.
-        self.files[("new", "clusters/_base/prod.yaml")] = base + "retention:\n  enabled: false\n"
+        self.assertIn("`Job/prod-liquibase spec.template.spec.initContainers.wait-for-db.image` : image rendue "
+                      "changée", summary)
+
+    def test_a_workload_the_chart_starts_rendering_is_not_assessed(self):
+        # A global switch (observability) or a removed `enabled: false` starts it: the render shows it.
+        collector = ("Deployment/prod-otel-collector", "spec.template.spec.containers.otel.image",
+                     "otel/opentelemetry-collector-k8s:0.165.0")
+        self.render("old")
+        self.render("new", collector)
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`Deployment/prod-otel-collector` : charge de travail ajoutée au rendu", summary)
+        # Still rendered at both commits: nothing new runs.
+        self.render("old", collector)
         code, summary, _ = self.run_gate([], [])
         self.assertEqual(code, 0, summary)
 
@@ -393,32 +400,33 @@ class GateTest(unittest.TestCase):
             return ("global: {{features: {{allForbidden: true, enabled: []}}}}\n"
                     "database:\n  image: {{ tag: \"{}\" }}\n").format(tag)
         for rev in ("old", "new"):
-            self.files[(rev, "charts/mairie360-stack/Chart.yaml")] = "dependencies:\n  - name: database\n"
             self.files[(rev, "charts/mairie360-stack/charts/database/values.yaml")] = (
                 "image: {repository: ghcr.io/mairie360/database, tag: \"1.0.0\"}\n")
-            self.files[(rev, "charts/mairie360-stack/values.yaml")] = "{}\n"
+        database = ("StatefulSet/prod-database", "spec.template.spec.containers.database.image")
         self.files[("old", "clusters/_base/prod.yaml")] = values("4.1.0")
         self.files[("new", "clusters/_base/prod.yaml")] = values("4.1.1")
+        self.render("old", database + ("ghcr.io/mairie360/database:4.1.0",))
+        self.render("new", database + ("ghcr.io/mairie360/database:4.1.1",))
         code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt"))])
         self.assertNotIn("image hors de", summary)
         self.assertEqual(code, 0, summary)
         # The chart moves the repository under the pinned tag: the collector cannot see it.
         self.files[("old", "clusters/_base/prod.yaml")] = values("4.1.1")
-        self.files[("new", "charts/mairie360-stack/charts/database/values.yaml")] = (
-            "image: {repository: ghcr.io/other/database, tag: \"1.0.0\"}\n")
+        self.render("old", database + ("ghcr.io/mairie360/database:4.1.1",))
+        self.render("new", database + ("ghcr.io/other/database:4.1.1",))
         code, summary, _ = self.run_gate([], [])
         self.assertEqual(code, 1)
-        self.assertIn("`database` : dépôt d'image changé par le chart (ghcr.io/mairie360/database -> "
-                      "ghcr.io/other/database)", summary)
+        self.assertIn("image rendue changée (ghcr.io/mairie360/database:4.1.1 -> ghcr.io/other/database:4.1.1)",
+                      summary)
 
-    def test_an_unreadable_chart_is_not_assessed(self):
+    def test_a_chart_that_cannot_be_rendered_is_not_assessed(self):
         for rev in ("old", "new"):
-            for path in ("charts/mairie360-stack/Chart.yaml", "charts/mairie360-stack/values.yaml"):
-                kept = self.files.pop((rev, path))
-                code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt"))])
-                self.assertEqual(code, 1, (rev, path))
-                self.assertIn("`charts/mairie360-stack` : chart illisible", summary)
-                self.files[(rev, path)] = kept
+            kept = self.renders[rev]
+            self.renders[rev] = None
+            code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt"))])
+            self.assertEqual(code, 1, rev)
+            self.assertIn("`charts/mairie360-stack` : rendu Helm impossible", summary)
+            self.renders[rev] = kept
 
     def test_a_tag_moved_outside_the_mairie360_registry_is_not_assessed(self):
         # After an exception moved the image, its tags no longer describe the GitHub repository.
@@ -673,6 +681,45 @@ class SyncSummaryTest(unittest.TestCase):
     def test_commit_types_per_key(self):
         self.assertEqual(sync.key_types(["feat(api)!: MAIR-1 x", "chore: MAIR-1 and MAIR-2", "Revert MAIR-3"]),
                          {"MAIR-1": ["chore", "feat"], "MAIR-2": ["chore"], "MAIR-3": ["unknown"]})
+
+
+class RenderTest(unittest.TestCase):
+    def test_images_of_reads_every_image_field_by_container_name(self):
+        manifests = """
+kind: Job
+metadata: {name: prod-liquibase}
+spec:
+  template:
+    spec:
+      initContainers: [{name: wait-for-db, image: "postgres:18.7-alpine"}]
+      containers: [{name: liquibase, image: "ghcr.io/mairie360/liquibase-migrations:4.1.1"}]
+---
+kind: Cluster
+metadata: {name: prod-database-g1}
+spec: {imageName: "ghcr.io/cloudnative-pg/postgresql:18.1"}
+---
+kind: ConfigMap
+metadata: {name: prod-x}
+data: {image: not-a-workload}
+"""
+        found = recette.images_of(manifests)
+        self.assertEqual(found["Job/prod-liquibase spec.template.spec.initContainers.wait-for-db.image"],
+                         "postgres:18.7-alpine")
+        self.assertEqual(found["Cluster/prod-database-g1 spec.imageName"], "ghcr.io/cloudnative-pg/postgresql:18.1")
+        self.assertIn("Job/prod-liquibase", found)
+        self.assertNotIn("ConfigMap/prod-x", found)
+
+    def test_split_image(self):
+        self.assertEqual(recette.split_image("ghcr.io/mairie360/database:4.1.1"), ("ghcr.io/mairie360/database", "4.1.1"))
+        self.assertEqual(recette.split_image("localhost:5000/x"), ("localhost:5000/x", None))
+        self.assertEqual(recette.split_image("redis:8@sha256:ab"), ("redis", "8@sha256:ab"))
+
+    @unittest.skipUnless(shutil.which("helm"), "helm is not installed")
+    def test_the_prod_instance_renders_at_head(self):
+        found = recette.rendered_images("HEAD")
+        self.assertIsNotNone(found)
+        self.assertIn("StatefulSet/prod-database", found)
+        self.assertTrue(any(image and image.startswith("ghcr.io/mairie360/") for image in found.values()))
 
 
 if __name__ == "__main__":

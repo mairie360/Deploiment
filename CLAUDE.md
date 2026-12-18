@@ -190,8 +190,10 @@ Docs: `docs/en|fr/feature-flags.md`.
   image without a previous tag, tag without commit, image missing from `IMAGE_REPOS`, image whose
   registry or path changed (tag of its own or the chart's), instance turned on with an unchanged tag,
   tag moved on, or instance added with, an image name another instance uses, new instance of a
-  repository no running instance ran, image override or explicit tag removed when the chart image differs (`chart_default`), chart
-  workload whose image changes in the chart or that starts running (`chart_workloads`), tag moved outside
+  repository no running instance ran, image override or explicit tag removed when the chart image differs (`chart_default`), image
+  rendered by Helm for prod that changes or a workload that appears in the render, with no tag the
+  collector compared (`rendered_images`: `helm template` at both commits, every image field of every
+  workload), tag moved outside
   `ghcr.io/mairie360` (`slot_changes`, on
   `sync.image_slots`, keyed by values path), first prod
   promotion without a previous commit, where the prod flags are still checked); only an identical or

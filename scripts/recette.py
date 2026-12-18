@@ -441,74 +441,108 @@ def chart_default(rev, path, read=sync.git_show):
     return {"repository": image.get("repository"), "tag": None if image.get("tag") is None else str(image["tag"])}
 
 
-def chart_workloads(rev, values, read=sync.git_show):
-    """{values path: {repository, tag, runs}} of every image the chart renders outside the
-    instances of APIs / BFFs / Fronts, at <rev> (MAIR-1459).
+# Kinds that run containers: an object of one of them appearing in the render starts a workload.
+WORKLOAD_KINDS = {"Deployment", "StatefulSet", "DaemonSet", "CronJob", "Job", "Pod", "Cluster"}
+# Fields that name an image in a rendered manifest (containers, CloudNativePG `imageName`).
+IMAGE_FIELDS = ("image", "imageName")
 
-    The subcharts' values (named by the umbrella's dependencies), then the umbrella's, then the
-    instance values, merged like Helm. `runs` is false when the path or one of its parents sets
-    `enabled: false`. None when the chart (Chart.yaml, the umbrella's or a subchart's values) cannot be read.
+
+def rendered_images(rev):
+    """{"<Kind>/<name> <path>": image} of the prod instance of mairie360 rendered by Helm at <rev>
+    (MAIR-1459), None when the chart cannot be rendered.
+
+    What Helm renders is what runs: every rendering condition (an `enabled`, a global switch) and
+    every image field (`image`, `waitImage`, `imageName`...) is resolved by the chart itself. A
+    container is keyed by its name, so reordering a list moves nothing.
     """
+    import shutil
+    import tempfile
+    work = tempfile.mkdtemp(prefix="recette-render-")
     try:
-        text = read(rev, "charts/mairie360-stack/Chart.yaml")
-        if text is None:
+        archive = subprocess.run(["git", "-C", sync.ROOT, "archive", rev, "charts", "clusters"],
+                                 capture_output=True)
+        if archive.returncode != 0:
             return None
-        chart = yaml.safe_load(text) or {}
-        subcharts = [(dependency or {}).get("name") for dependency in chart.get("dependencies") or []]
-        merged = {}
-        for name in subcharts:
-            text = read(rev, "charts/mairie360-stack/charts/{}/values.yaml".format(name)) if name else None
-            if text is None:
-                return None
-            merged[name] = yaml.safe_load(text) or {}
-        umbrella = read(rev, "charts/mairie360-stack/values.yaml")
-        if umbrella is None:
-            return None  # the umbrella's values always exist: their overrides cannot be left out
-        merged = sync.deep_merge(merged, yaml.safe_load(umbrella) or {})
-    except yaml.YAMLError:
+        if subprocess.run(["tar", "-x", "-C", work], input=archive.stdout, capture_output=True).returncode != 0:
+            return None
+        chart = os.path.join(work, "charts", "mairie360-stack")
+        files = [os.path.join(work, "clusters", "_base", "prod.yaml"),
+                 os.path.join(work, "clusters", sync.ORG, "instances", "prod", "values.yaml"),
+                 os.path.join(work, "clusters", sync.ORG, "instances", "prod", "images.yaml")]
+        args = [arg for path in files if os.path.exists(path) for arg in ("-f", path)]
+        if subprocess.run(["helm", "dependency", "build", chart], capture_output=True).returncode != 0:
+            return None
+        render = subprocess.run(["helm", "template", "prod", chart] + args, capture_output=True, text=True)
+        if render.returncode != 0:
+            return None
+        return images_of(render.stdout)
+    except (OSError, yaml.YAMLError):
         return None
-    merged = sync.deep_merge(merged, values)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def images_of(manifests):
+    """{"<Kind>/<name> <path>": image} of the image fields of rendered manifests."""
     found = {}
-    for path, slot in sync.image_slots(merged).items():
-        if ".instances." in path or path.split(".", 1)[0] not in subcharts:
+
+    def walk(node, key, path):
+        if isinstance(node, dict):
+            for child_key, child in node.items():
+                if child_key in IMAGE_FIELDS and isinstance(child, str):
+                    found["{} {}".format(key, ".".join(path + [child_key]))] = child
+                else:
+                    walk(child, key, path + [str(child_key)])
+        elif isinstance(node, list):
+            for index, child in enumerate(node):
+                name = child.get("name") if isinstance(child, dict) else None
+                walk(child, key, path + [str(name) if name else str(index)])
+
+    for document in yaml.safe_load_all(manifests):
+        if not isinstance(document, dict):
             continue
-        keys, node, runs = path.split("."), merged, True
-        for key in keys:
-            node = node.get(key) if isinstance(node, dict) else None
-            if isinstance(node, dict) and node.get("enabled") is False:
-                runs = False
-        found[path] = {"repository": slot["repository"], "tag": slot["tag"], "runs": runs}
+        key = "{}/{}".format(document.get("kind"), (document.get("metadata") or {}).get("name"))
+        if document.get("kind") in WORKLOAD_KINDS:
+            found.setdefault(key, None)  # the workload itself, even before its images
+        walk(document.get("spec"), key, ["spec"])
     return found
 
 
-def workload_changes(old, new, before, after, flagged):
-    """Chart workloads that run a new image, or start running, with no delivery to assess.
+def split_image(reference):
+    """(repository, tag) of an image reference; the digest is kept with the tag."""
+    name, _, digest = reference.partition("@")
+    repository, colon, tag = name.rpartition(":")
+    if not colon or "/" in tag:
+        repository, tag = name, None
+    return repository, (tag or "") + ("@" + digest if digest else "") or None
 
-    An image the values pin by tag at both revisions is the collector's (its tickets are read);
-    the paths `slot_changes` already reported are left out. A chart that cannot be read at either
-    commit is itself a delivery not assessed.
+
+def render_changes(old, new, moves, skipped):
+    """What Helm renders differently with no delivery the collector compared (MAIR-1459).
+
+    A workload object that appears, or an image reference that changes or appears in a workload,
+    is not assessed, unless it is an image of ghcr.io/mairie360 whose tag the collector compared
+    (or already reported). A chart that cannot be rendered at either commit is not assessed.
     """
     if old is None or new is None:
-        return ["`charts/mairie360-stack` : chart illisible, ses images ne sont pas comparées"]
-    pinned_old, pinned_new = sync.image_slots(before), sync.image_slots(after)
+        return ["`charts/mairie360-stack` : rendu Helm impossible, ses images ne sont pas comparées"]
+    compared = {move["image"] for move in moves} | {name for name, why in skipped
+                                                     if why.startswith(sync.SAME_OR_BEHIND)}
+    reported = {name for name, why in skipped if not why.startswith(sync.SAME_OR_BEHIND)}
     found = []
-    for path in sorted(new):
-        now, was = new[path], old.get(path)
-        if path in flagged or not now["runs"]:
+    for key in sorted(new):
+        image, was = new[key], old.get(key)
+        if image is None:
+            if key not in old:
+                found.append("`{}` : charge de travail ajoutée au rendu, ses images ne sont pas comparées".format(key))
             continue
-        if (pinned_old.get(path) or {}).get("tag") and (pinned_new.get(path) or {}).get("tag"):
-            # The collector reads the tag by image name: a repository the chart moved under it
-            # (same name, another registry) is not.
-            if was is not None and was["runs"] and was["repository"] != now["repository"]:
-                found.append("`{}` : dépôt d'image changé par le chart ({} -> {})".format(
-                    path, was["repository"], now["repository"]))
+        if was == image:
             continue
-        image = "{}:{}".format(now["repository"], now["tag"])
-        if was is None or not was["runs"]:
-            found.append("`{}` : charge de travail activée ({}), ses commits ne sont pas comparés".format(path, image))
-        elif (was["repository"], was["tag"]) != (now["repository"], now["tag"]) or None in (now["repository"], now["tag"]):
-            found.append("`{}` : image du chart changée ({}:{} -> {})".format(
-                path, was["repository"], was["tag"], image))
+        repository, _ = split_image(image)
+        name = repository.rsplit("/", 1)[-1]
+        if name in reported or (name in compared and repository.startswith(TRUSTED_REGISTRY)):
+            continue
+        found.append("`{}` : image rendue changée ({} -> {})".format(key, was or "absente", image))
     return found
 
 
@@ -571,7 +605,8 @@ def render_gate(rows, blocking, bad_flags, exception, skipped, note=None, unknow
     return "\n".join(lines) + "\n"
 
 
-def gate(args, github, post, read=sync.git_show):
+def gate(args, github, post, read=sync.git_show, render=None):
+    render = render or rendered_images
     first = not args.current or bool(sync.NULL_SHA.match(args.current))
     try:
         if first:
@@ -585,9 +620,7 @@ def gate(args, github, post, read=sync.git_show):
             moved = slot_changes(before, after,
                                  lambda path: chart_default(args.current, path, read),
                                  lambda path: chart_default(args.promoted, path, read))
-            flagged = {line.split("`")[1] for line in moved if line.startswith("`")}
-            moved += workload_changes(chart_workloads(args.current, before, read),
-                                      chart_workloads(args.promoted, after, read), before, after, flagged)
+            moved += render_changes(render(args.current), render(args.promoted), moves, skipped)
         registry = load_registry(read(args.promoted, "features.yaml") or "")
         enabled = prod_flags(sync.values_at(args.promoted, "prod", read))
     except (sync.UsageError, Refused) as exc:
