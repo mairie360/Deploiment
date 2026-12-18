@@ -47,7 +47,7 @@ dont le registre ou le chemin a changé (un autre artefact, quel que soit son ta
 qui prend son tag dans le chart), une instance activée dont le tag ne bouge pas, un tag déplacé (ou une instance ajoutée) sur
 une des instances qui partagent un nom d'image, une nouvelle instance d'un dépôt
 qu'aucune instance active ne faisait tourner (une instance désactivée ne compte pas), une surcharge
-d'image ou un tag explicite retiré (le chart fournit alors le sien), un tag déplacé dans un dépôt
+d'image ou un tag explicite retiré quand l'image du chart diffère (ou est inconnue), un tag déplacé dans un dépôt
 hors de `ghcr.io/mairie360` (ses commits ne sont pas ceux du dépôt GitHub comparé), et la toute première promotion en prod (pas de
 commit `prod` précédent ; la liste des flags de prod est quand même vérifiée). Un retour en arrière
 ou un même commit ne livre rien et passe.

@@ -329,6 +329,23 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("`retention` : tag retiré, le chart fournit le sien (18.6-alpine -> défaut du chart)", summary)
 
+    def test_a_removed_override_or_tag_that_names_the_chart_image_delivers_nothing(self):
+        base = PROD.format(enabled="[]", tag="1.0.0")
+        chart = "image:\n  repository: postgres\n  tag: \"18.7-alpine\"\n"
+        for rev in ("old", "new"):
+            self.files[(rev, "charts/mairie360-stack/charts/retention/values.yaml")] = chart
+        self.files[("old", "clusters/_base/prod.yaml")] = base + (
+            "retention:\n  image: {repository: postgres, tag: 18.7-alpine}\n")
+        for after in (base, base + "retention:\n  image: {repository: postgres}\n"):
+            self.files[("new", "clusters/_base/prod.yaml")] = after
+            code, summary, _ = self.run_gate([], [])
+            self.assertEqual(code, 0, summary)
+        # The chart's own tag differs: the image that runs changes.
+        self.files[("new", "charts/mairie360-stack/charts/retention/values.yaml")] = chart.replace("18.7", "18.8")
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`retention` : tag retiré, le chart fournit le sien", summary)
+
     def test_a_tag_moved_outside_the_mairie360_registry_is_not_assessed(self):
         # After an exception moved the image, its tags no longer describe the GitHub repository.
         def values(tag):

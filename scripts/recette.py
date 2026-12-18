@@ -328,7 +328,7 @@ def unassessed(moves, skipped):
     return found
 
 
-def slot_changes(before, after):
+def slot_changes(before, after, default_before=None, default_after=None):
     """Deliveries the collector does not see, between two prod values (MAIR-1459).
 
     The collector compares tags by image name. These changes would run something new in prod with
@@ -339,7 +339,22 @@ def slot_changes(before, after):
     name keeps only one of them), a new instance of a repository no running instance ran, and a
     tag that moved in a repository outside ghcr.io/mairie360 (its commits are not those of the
     GitHub repository the comparison reads).
+
+    default_before / default_after give the chart's own image of a values path at each revision
+    ({repository, tag}, None when unknown): a removed override or tag that leaves the effective
+    image unchanged delivers nothing.
     """
+    default_before = default_before or (lambda path: None)
+    default_after = default_after or (lambda path: None)
+
+    def same_effective(path, prev, slot):
+        """True when the image that runs is known and identical at both revisions."""
+        was, now = default_before(path) or {}, default_after(path) or {}
+        old_image = (prev.get("repository") or was.get("repository"), prev.get("tag") or was.get("tag"))
+        new_image = ((slot or {}).get("repository") or now.get("repository"),
+                     (slot or {}).get("tag") or now.get("tag"))
+        return None not in old_image and old_image == new_image
+
     old, new = sync.image_slots(before), sync.image_slots(after)
     by_name_old, by_name_new = sync.images(before), sync.images(after)
 
@@ -361,6 +376,8 @@ def slot_changes(before, after):
             continue  # the instance is gone: it stops running, nothing new runs
         if isinstance(node, dict) and node.get("enabled") is False:
             continue
+        if same_effective(path, prev, None):
+            continue  # the chart runs the image the override named
         found.append("`{}` : surcharge d'image retirée ({}:{} -> défaut du chart)".format(
             path, prev["repository"] or "défaut du chart", prev["tag"] or "défaut du chart"))
     for path in sorted(new):
@@ -377,7 +394,7 @@ def slot_changes(before, after):
                 not prev and slot["repository"] and not slot["tag"]):
             found.append("`{}` : dépôt d'image changé ({} -> {})".format(
                 path, prev.get("repository") or "défaut du chart", slot["repository"] or "défaut du chart"))
-        if prev.get("tag") and not slot["tag"]:
+        if prev.get("tag") and not slot["tag"] and not same_effective(path, prev, slot):
             found.append("`{}` : tag retiré, le chart fournit le sien ({} -> défaut du chart)".format(
                 path, prev["tag"]))
         if slot["enabled"] is True and prev.get("enabled") is not True and prev:
@@ -395,6 +412,30 @@ def slot_changes(before, after):
                 found.append("`{}` : l'image `{}` sert aussi une autre instance, ce tag n'est pas comparé ({} -> {})"
                              .format(path, name, prev.get("tag"), slot["tag"]))
     return found
+
+
+def chart_default(rev, path, read=sync.git_show):
+    """{repository, tag} the chart gives the image block at a values path, at <rev> (MAIR-1459).
+
+    The first key names the subchart (`retention`, `backup.restoreTest`); the umbrella's values
+    are laid over the subchart's. None for an instance or a path the chart does not define.
+    """
+    if ".instances." in path:
+        return None
+    first, _, rest = path.partition(".")
+    image = {}
+    for file, at in (("charts/mairie360-stack/charts/{}/values.yaml".format(first), rest),
+                     ("charts/mairie360-stack/values.yaml", path)):
+        try:
+            values = yaml.safe_load(read(rev, file) or "") or {}
+        except yaml.YAMLError:
+            return None
+        node = node_at(values, at) if at else values
+        if isinstance(node, dict) and isinstance(node.get("image"), dict):
+            image.update({k: v for k, v in node["image"].items() if k in ("repository", "tag") and v})
+    if not image:
+        return None
+    return {"repository": image.get("repository"), "tag": None if image.get("tag") is None else str(image["tag"])}
 
 
 def node_at(values, path):
@@ -466,7 +507,9 @@ def gate(args, github, post, read=sync.git_show):
         else:
             moves, skipped = sync.collect("prod", args.current, args.promoted, github, read)
             moved = slot_changes(sync.values_at(args.current, "prod", read),
-                                 sync.values_at(args.promoted, "prod", read))
+                                 sync.values_at(args.promoted, "prod", read),
+                                 lambda path: chart_default(args.current, path, read),
+                                 lambda path: chart_default(args.promoted, path, read))
         registry = load_registry(read(args.promoted, "features.yaml") or "")
         enabled = prod_flags(sync.values_at(args.promoted, "prod", read))
     except (sync.UsageError, Refused) as exc:
