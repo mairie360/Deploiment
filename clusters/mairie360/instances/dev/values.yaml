@@ -244,7 +244,7 @@ APIs:
       image: {repository: ghcr.io/mairie360/compliance-api, tag: "dev-1508c82"}
     mairie360-api:
       enabled: true
-      image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.60"}
+      image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.61"}
       allowFrom: ["mairie360-bff"]
       # Five APIs in one process: the working set of the old ones added up.
       resources:
