@@ -227,7 +227,7 @@ APIs:
       resources:
         requests: {memory: "56Mi", cpu: "10m"}
         limits: {memory: "192Mi", cpu: "500m"}
-      image: {repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.39"}
+      image: {repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.40"}
       allowFrom: ["login-front", "mairie360-bff", "mairie360-api"]
       env:
       - name: PUBLIC_URL
@@ -252,7 +252,7 @@ APIs:
       image: {repository: ghcr.io/mairie360/compliance-api, tag: "dev-1c294a4"}
     mairie360-api:
       enabled: true
-      image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.61"}
+      image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.64"}
       allowFrom: ["mairie360-bff"]
       # MAIR-642: measured peak 95Mi, p95 71Mi; CPU p95 0.018 core
       resources:
