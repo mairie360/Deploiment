@@ -314,7 +314,7 @@ BFFs:
     mairie360-bff:
       enabled: true
       port: 4009
-      image: {repository: ghcr.io/mairie360/bff-mairie360, tag: "2.0.0-dev.38"}
+      image: {repository: ghcr.io/mairie360/bff-mairie360, tag: "2.0.0-dev.39"}
       # A Rust binary: no NODE_* variable, and sized for what it uses
       # (a few tens of MiB) instead of the Node.js BFF profile above.
       runtime: rust
