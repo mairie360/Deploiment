@@ -82,11 +82,11 @@ avec `N8N_WEBHOOK_SECRET=… scripts/recette.py compute-features --write`, la co
 puis promouvoir : la liste suit main → staging → prod comme tout changement, et la garde `recette`
 la revérifie avant que la prod avance. `scripts/recette.py check-features` (CI) vérifie le registre
 et que la liste de prod ne nomme que des flags déclarés, et qu'aucune instance de prod ne pose son
-propre `global.features` (toutes les instances de prod suivent la liste de la base) ; le chart refuse `all: true` en prod et les
+propre `global.features` ni sa propre image (toutes les instances de prod suivent la liste et les images de la base) ; le chart refuse `all: true` en prod et les
 noms qui ne sont pas en kebab case ou ressemblent à un ticket. Le calcul liste aussi les flags déjà
 activés en prod dont tous les tickets sont « En prod » : les retirer du code et de `features.yaml`.
 Un flag jamais activé n'est pas proposé, car « En prod » dit seulement que l'image a été livrée ;
-« activé en prod » se lit sur la branche `prod`, pas sur une liste calculée et pas encore promue.
+« activé en prod » se lit sur la branche `prod`, récupérée à chaque calcul (aucun retrait proposé si elle ne l'est pas), pas sur une liste calculée et pas encore promue.
 
 ### Lire un flag
 

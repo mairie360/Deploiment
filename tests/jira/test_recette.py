@@ -280,6 +280,15 @@ class RegistryTest(unittest.TestCase):
             prod.joinpath("values.yaml").write_text("global:\n  domain: example.org\n")
             prod.joinpath("secrets.yaml").write_text("global:\n  features:\n    enabled: [budget-tracking]\n")
             self.assertEqual(len(recette.instance_overrides(pattern)), 1)
+            # Nor can an image: the gate compares the images of the base only.
+            prod.joinpath("secrets.yaml").write_text("extraObjects: []\n")
+            prod.joinpath("values.yaml").write_text(
+                "APIs:\n  instances:\n    core-api:\n      image: {tag: 9.9.9}\n")
+            self.assertEqual(len(recette.instance_overrides(pattern)), 1)
+            # A YAML merge key is read as SafeLoader reads it, not as a duplicate.
+            prod.joinpath("values.yaml").write_text(
+                "base: &base {domain: example.org}\nglobal:\n  <<: *base\n  domain: other.org\n")
+            self.assertEqual(recette.instance_overrides(pattern), [])
 
     def test_prod_never_turns_every_flag_on(self):
         with self.assertRaises(recette.Refused):
@@ -318,7 +327,7 @@ features:
                 status("MAIR-20", ("REC-1", "Prêt")), status("MAIR-21", ("REC-2", "Prêt"))]}
             try:
                 with redirect_stdout(io.StringIO()):
-                    self.assertEqual(recette.main(["compute-features", "--write"], post=post), 0)
+                    self.assertEqual(recette.main(["compute-features", "--write"], post=post, deployed=lambda: None), 0)
             finally:
                 recette.REGISTRY, recette.PROD_VALUES = orig[0], orig[1]
                 os.environ.clear()
@@ -361,7 +370,7 @@ features:
                 status("MAIR-20", ("REC-1", "Prêt")), status("MAIR-21", ("REC-2", "Prêt"))]}
             try:
                 with redirect_stdout(io.StringIO()):
-                    self.assertEqual(recette.main(["compute-features", "--write"], post=post), 2)
+                    self.assertEqual(recette.main(["compute-features", "--write"], post=post, deployed=lambda: None), 2)
             finally:
                 recette.REGISTRY, recette.PROD_VALUES = orig[0], orig[1]
                 os.environ.clear()

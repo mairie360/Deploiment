@@ -81,6 +81,8 @@ class _UniqueKeyLoader(yaml.SafeLoader):
     def construct_mapping(self, node, deep=False):
         seen = set()
         for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue  # `<<: *anchor`: SafeLoader merges it, an explicit key may override it
             key = self.construct_object(key_node, deep=deep)
             if key in seen:
                 raise yaml.constructor.ConstructorError(
@@ -427,9 +429,19 @@ def read_file(path):
         raise Refused(str(exc))
 
 
+def _sets_an_image(values):
+    """True when a mapping of these values has an `image` key (a version pinned per instance)."""
+    if isinstance(values, dict):
+        return "image" in values or any(_sets_an_image(v) for v in values.values())
+    if isinstance(values, list):
+        return any(_sets_an_image(v) for v in values)
+    return False
+
+
 def instance_overrides(pattern=None):
-    """Prod instance files that set `global.features`: the gate and compute-features only check the
-    list of clusters/_base/prod.yaml, so an instance must not diverge from it."""
+    """Prod instance files that set `global.features` or an image: the gate checks the flag list of
+    clusters/_base/prod.yaml and the image tags of the mairie360 instance, which the base holds for
+    every prod instance, so an instance must not diverge from it."""
     found = []
     for directory in sorted(glob.glob(pattern or PROD_INSTANCES)):
         for name in ("values.yaml", "images.yaml", "secrets.yaml"):  # every file the AppSet layers
@@ -437,10 +449,12 @@ def instance_overrides(pattern=None):
             if not os.path.exists(path):
                 continue
             values = load_unique(read_file(path)) or {}
+            relpath = os.path.relpath(path, ROOT)
             glob_values = values.get("global") if isinstance(values, dict) else None
             if isinstance(glob_values, dict) and "features" in glob_values:
-                found.append("{} sets global.features: prod flags live in clusters/_base/prod.yaml only".format(
-                    os.path.relpath(path, ROOT)))
+                found.append("{} sets global.features: prod flags live in clusters/_base/prod.yaml only".format(relpath))
+            if _sets_an_image(values):
+                found.append("{} sets an image: prod images live in clusters/_base/prod.yaml only".format(relpath))
     return found
 
 
@@ -465,26 +479,24 @@ def check_features(args):
     return 1 if problems else 0
 
 
-DEPLOYED_PROD_REFS = ("origin/prod", "prod")
-
-
-def deployed_prod_flags(refs=DEPLOYED_PROD_REFS):
-    """Flags the `prod` branch turns on (what Argo CD deploys), or None when no ref is readable.
+def deployed_prod_flags():
+    """Flags the `prod` branch turns on (what Argo CD deploys), fetched now, or None when it cannot be.
 
     compute-features proposes removing a flag only once prod really runs it: the working tree may
-    already hold a list a previous --write produced and nobody promoted yet."""
-    for ref in refs:
-        try:
-            text = subprocess.run(
-                ["git", "-C", ROOT, "show", "{}:{}".format(ref, os.path.relpath(PROD_VALUES, ROOT))],
-                check=True, capture_output=True, text=True).stdout
-        except (OSError, subprocess.CalledProcessError):
-            continue
-        try:
-            return prod_flags(yaml.safe_load(text))
-        except (Refused, yaml.YAMLError):
-            return None
-    return None
+    hold a list a previous --write produced and nobody promoted yet, and a local origin/prod may be
+    stale (a later promotion or rollback turned the flag off)."""
+    path = os.path.relpath(PROD_VALUES, ROOT)
+    try:
+        subprocess.run(["git", "-C", ROOT, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", "prod"],
+                       check=True, capture_output=True, timeout=60)
+        text = subprocess.run(["git", "-C", ROOT, "show", "FETCH_HEAD:" + path],
+                              check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    try:
+        return prod_flags(yaml.safe_load(text))
+    except (Refused, yaml.YAMLError):
+        return None
 
 
 def compute_features(args, post, deployed=deployed_prod_flags):

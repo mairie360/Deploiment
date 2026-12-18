@@ -24,10 +24,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Fetch the prod branch
-        # compute-features proposes removing a flag only once `prod` runs it.
-        run: git fetch --no-tags --depth=1 origin prod:refs/remotes/origin/prod
-
       - name: Flags validated by the acceptance
         env:
           N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
