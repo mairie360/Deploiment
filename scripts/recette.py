@@ -508,6 +508,9 @@ def images_of(manifests):
     return found
 
 
+SKIPPED_TAGS = re.compile(r"\((\S+) -> (\S+)\)$")
+
+
 def split_image(reference):
     """(repository, tag) of an image reference; the digest is kept with the tag."""
     name, _, digest = reference.partition("@")
@@ -521,13 +524,18 @@ def render_changes(old, new, moves, skipped):
     """What Helm renders differently with no delivery the collector compared (MAIR-1459).
 
     A workload object that appears, or an image reference that changes or appears in a workload,
-    is not assessed, unless it is an image of ghcr.io/mairie360 whose tag the collector compared
-    (or already reported). A chart that cannot be rendered at either commit is not assessed.
+    is not assessed, unless it is an image of ghcr.io/mairie360 that moves exactly between the two
+    tags the collector compared for that image (or one it already reported). A chart that cannot be
+    rendered at either commit is not assessed.
     """
     if old is None or new is None:
         return ["`charts/mairie360-stack` : rendu Helm impossible, ses images ne sont pas comparées"]
-    compared = {move["image"] for move in moves} | {name for name, why in skipped
-                                                     if why.startswith(sync.SAME_OR_BEHIND)}
+    compared = {(name, str(before), str(after)) for move in moves
+                for name, before, after in move.get("images") or [(move["image"], move["old"], move["new"])]}
+    for name, why in skipped:
+        tags = SKIPPED_TAGS.search(why) if why.startswith(sync.SAME_OR_BEHIND) else None
+        if tags:
+            compared.add((name, tags.group(1), tags.group(2)))
     reported = {name for name, why in skipped if not why.startswith(sync.SAME_OR_BEHIND)}
     found = []
     for key in sorted(new):
@@ -538,10 +546,14 @@ def render_changes(old, new, moves, skipped):
             continue
         if was == image:
             continue
-        repository, _ = split_image(image)
+        repository, tag = split_image(image)
         name = repository.rsplit("/", 1)[-1]
-        if name in reported or (name in compared and repository.startswith(TRUSTED_REGISTRY)):
+        if name in reported:
             continue
+        if was is not None and repository.startswith(TRUSTED_REGISTRY):
+            was_repository, was_tag = split_image(was)
+            if was_repository == repository and (name, str(was_tag), str(tag)) in compared:
+                continue
         found.append("`{}` : image rendue changée ({} -> {})".format(key, was or "absente", image))
     return found
 

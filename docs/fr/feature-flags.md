@@ -48,8 +48,8 @@ qui prend son tag dans le chart), une instance activée dont le tag ne bouge pas
 une des instances qui partagent un nom d'image, une nouvelle instance d'un dépôt
 qu'aucune instance active ne faisait tourner (une instance désactivée ne compte pas), une surcharge
 d'image ou un tag explicite retiré quand l'image du chart diffère (ou est inconnue), une image
-que Helm rend pour la prod qui change, ou une charge de travail qui apparaît dans le rendu, sans tag
-comparé par le collecteur (`helm template` de l'instance prod aux deux commits : toutes les conditions
+que Helm rend pour la prod qui change, ou une charge de travail qui apparaît dans le rendu, qui ne passe pas
+exactement entre les deux tags que le collecteur a comparés pour cette image (`helm template` de l'instance prod aux deux commits : toutes les conditions
 de rendu et tous les champs d'image, `waitImage` ou `imageName` de CloudNativePG compris ; un chart
 qu'on ne peut pas rendre est refusé), un tag déplacé dans un dépôt
 hors de `ghcr.io/mairie360` (ses commits ne sont pas ceux du dépôt GitHub comparé), et la toute première promotion en prod (pas de

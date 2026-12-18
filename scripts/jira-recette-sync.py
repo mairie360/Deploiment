@@ -355,16 +355,26 @@ def collect(env, before_rev, after_rev, github, read=git_show, revision=image_re
             skipped.append((name, "tag sans commit ({} -> {})".format(old_tag, new_tag)))
             continue
         if (repo, base, head) in seen:
-            continue  # database and liquibase-migrations come from the same commit
-        seen[(repo, base, head)] = True
+            # database and liquibase-migrations come from the same commit: compared once, and
+            # the image is recorded with the comparison so that the gate knows its tags moved too
+            first = seen[(repo, base, head)]
+            if first is None:
+                skipped.append((name, "{} ({} -> {})".format(SAME_OR_BEHIND, old_tag, new_tag)))
+            else:
+                first["images"].append((name, old_tag, new_tag))
+            continue
         status, messages, truncated = github.compare(repo, base, head)
         if status in ("behind", "identical"):
+            seen[(repo, base, head)] = None
             skipped.append((name, "{} ({} -> {})".format(SAME_OR_BEHIND, old_tag, new_tag)))
             continue
-        moves.append({"image": name, "repo": repo, "old": old_tag, "new": new_tag,
-                      "keys": keys_of(messages), "types": key_types(messages), "truncated": truncated,
-                      "unkeyed": [(message or "").splitlines()[0] for message in messages
-                                  if message and not KEY.search(message)]})
+        move = {"image": name, "repo": repo, "old": old_tag, "new": new_tag,
+                "images": [(name, old_tag, new_tag)],
+                "keys": keys_of(messages), "types": key_types(messages), "truncated": truncated,
+                "unkeyed": [(message or "").splitlines()[0] for message in messages
+                            if message and not KEY.search(message)]}
+        seen[(repo, base, head)] = move
+        moves.append(move)
     return moves, skipped
 
 

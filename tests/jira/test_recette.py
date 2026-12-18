@@ -419,6 +419,55 @@ class GateTest(unittest.TestCase):
         self.assertIn("image rendue changée (ghcr.io/mairie360/database:4.1.1 -> ghcr.io/other/database:4.1.1)",
                       summary)
 
+    def test_a_rendered_image_must_move_between_the_compared_tags(self):
+        # The collector compares database 4.1.0 -> 4.1.1; an image of the same name the values do not
+        # list (backup.sealing.inventoryImage) moving to another tag was not assessed.
+        def values(tag):
+            return ("global: {{features: {{allForbidden: true, enabled: []}}}}\n"
+                    "database:\n  image: {{ tag: \"{}\" }}\n").format(tag)
+        for rev in ("old", "new"):
+            self.files[(rev, "charts/mairie360-stack/charts/database/values.yaml")] = (
+                "image: {repository: ghcr.io/mairie360/database, tag: \"1.0.0\"}\n")
+        self.files[("old", "clusters/_base/prod.yaml")] = values("4.1.0")
+        self.files[("new", "clusters/_base/prod.yaml")] = values("4.1.1")
+        database = ("StatefulSet/prod-database", "spec.template.spec.containers.database.image")
+        inventory = ("CronJob/prod-backup", "spec.jobTemplate.spec.template.spec.initContainers.inventory.image")
+        self.render("old", database + ("ghcr.io/mairie360/database:4.1.0",),
+                    inventory + ("ghcr.io/mairie360/database:4.1.0",))
+        self.render("new", database + ("ghcr.io/mairie360/database:4.1.1",),
+                    inventory + ("ghcr.io/mairie360/database:4.1.2",))
+        tickets = [status("MAIR-10", ("REC-5", "Prêt"))]
+        code, summary, _ = self.run_gate(["feat: MAIR-10 a"], tickets)
+        self.assertEqual(code, 1)
+        self.assertIn("`CronJob/prod-backup spec.jobTemplate.spec.template.spec.initContainers.inventory.image` : "
+                      "image rendue changée (ghcr.io/mairie360/database:4.1.0 -> ghcr.io/mairie360/database:4.1.2)",
+                      summary)
+        self.assertNotIn("StatefulSet/prod-database", summary)
+        # Both move between the compared tags: assessed.
+        self.render("new", database + ("ghcr.io/mairie360/database:4.1.1",),
+                    inventory + ("ghcr.io/mairie360/database:4.1.1",))
+        code, summary, _ = self.run_gate(["feat: MAIR-10 a"], tickets)
+        self.assertEqual(code, 0, summary)
+
+    def test_an_image_compared_with_another_one_keeps_its_own_tags(self):
+        # database and liquibase-migrations come from one commit: compared once, both recorded.
+        def values(tag):
+            return ("global: {{features: {{allForbidden: true, enabled: []}}}}\n"
+                    "database:\n  image: {{ tag: \"{0}\" }}\n"
+                    "liquibase:\n  image: {{ tag: \"{0}\" }}\n").format(tag)
+        for rev in ("old", "new"):
+            self.files[(rev, "charts/mairie360-stack/charts/database/values.yaml")] = (
+                "image: {repository: ghcr.io/mairie360/database, tag: \"1.0.0\"}\n")
+            self.files[(rev, "charts/mairie360-stack/charts/liquibase/values.yaml")] = (
+                "image: {repository: ghcr.io/mairie360/liquibase-migrations, tag: \"1.0.0\"}\n")
+        self.files[("old", "clusters/_base/prod.yaml")] = values("4.1.0")
+        self.files[("new", "clusters/_base/prod.yaml")] = values("4.1.1")
+        job = ("Job/prod-liquibase", "spec.template.spec.containers.liquibase.image")
+        self.render("old", job + ("ghcr.io/mairie360/liquibase-migrations:4.1.0",))
+        self.render("new", job + ("ghcr.io/mairie360/liquibase-migrations:4.1.1",))
+        code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt"))])
+        self.assertEqual(code, 0, summary)
+
     def test_a_chart_that_cannot_be_rendered_is_not_assessed(self):
         for rev in ("old", "new"):
             kept = self.renders[rev]
