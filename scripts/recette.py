@@ -400,7 +400,10 @@ def slot_changes(before, after, default_before=None, default_after=None):
         if slot["enabled"] is True and prev.get("enabled") is not True and prev:
             found.append("`{}` : instance activée, ses commits ne sont pas comparés".format(path))
         if slot["tag"] and prev.get("tag") != slot["tag"]:
-            repository = effective(path, slot) or ""
+            # The chart's repository when the values name none (database, liquibase), the bare
+            # collector name only when the chart cannot be read.
+            repository = (slot["repository"] or (default_after(path) or {}).get("repository")
+                          or effective(path, slot) or "")
             name = repository.rsplit("/", 1)[-1]
             if name in sync.IMAGE_REPOS and not repository.startswith(TRUSTED_REGISTRY):
                 found.append("`{}` : image hors de {}, ses commits ne sont pas ceux de {} ({} -> {})".format(
@@ -489,6 +492,11 @@ def workload_changes(old, new, before, after, flagged):
         if path in flagged or not now["runs"]:
             continue
         if (pinned_old.get(path) or {}).get("tag") and (pinned_new.get(path) or {}).get("tag"):
+            # The collector reads the tag by image name: a repository the chart moved under it
+            # (same name, another registry) is not.
+            if was is not None and was["runs"] and was["repository"] != now["repository"]:
+                found.append("`{}` : dépôt d'image changé par le chart ({} -> {})".format(
+                    path, was["repository"], now["repository"]))
             continue
         image = "{}:{}".format(now["repository"], now["tag"])
         if was is None or not was["runs"]:

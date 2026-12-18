@@ -383,6 +383,29 @@ class GateTest(unittest.TestCase):
         code, summary, _ = self.run_gate([], [])
         self.assertEqual(code, 0, summary)
 
+    def test_a_database_tag_from_the_mairie360_registry_of_the_chart_is_compared(self):
+        def values(tag):
+            return ("global: {{features: {{allForbidden: true, enabled: []}}}}\n"
+                    "database:\n  image: {{ tag: \"{}\" }}\n").format(tag)
+        for rev in ("old", "new"):
+            self.files[(rev, "charts/mairie360-stack/Chart.yaml")] = "dependencies:\n  - name: database\n"
+            self.files[(rev, "charts/mairie360-stack/charts/database/values.yaml")] = (
+                "image: {repository: ghcr.io/mairie360/database, tag: \"1.0.0\"}\n")
+            self.files[(rev, "charts/mairie360-stack/values.yaml")] = "{}\n"
+        self.files[("old", "clusters/_base/prod.yaml")] = values("4.1.0")
+        self.files[("new", "clusters/_base/prod.yaml")] = values("4.1.1")
+        code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt"))])
+        self.assertNotIn("image hors de", summary)
+        self.assertEqual(code, 0, summary)
+        # The chart moves the repository under the pinned tag: the collector cannot see it.
+        self.files[("old", "clusters/_base/prod.yaml")] = values("4.1.1")
+        self.files[("new", "charts/mairie360-stack/charts/database/values.yaml")] = (
+            "image: {repository: ghcr.io/other/database, tag: \"1.0.0\"}\n")
+        code, summary, _ = self.run_gate([], [])
+        self.assertEqual(code, 1)
+        self.assertIn("`database` : dépôt d'image changé par le chart (ghcr.io/mairie360/database -> "
+                      "ghcr.io/other/database)", summary)
+
     def test_a_tag_moved_outside_the_mairie360_registry_is_not_assessed(self):
         # After an exception moved the image, its tags no longer describe the GitHub repository.
         def values(tag):
