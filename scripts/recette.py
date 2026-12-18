@@ -447,7 +447,7 @@ def chart_workloads(rev, values, read=sync.git_show):
 
     The subcharts' values (named by the umbrella's dependencies), then the umbrella's, then the
     instance values, merged like Helm. `runs` is false when the path or one of its parents sets
-    `enabled: false`. None when the chart (Chart.yaml, a subchart's values) cannot be read.
+    `enabled: false`. None when the chart (Chart.yaml, the umbrella's or a subchart's values) cannot be read.
     """
     try:
         text = read(rev, "charts/mairie360-stack/Chart.yaml")
@@ -461,7 +461,10 @@ def chart_workloads(rev, values, read=sync.git_show):
             if text is None:
                 return None
             merged[name] = yaml.safe_load(text) or {}
-        merged = sync.deep_merge(merged, yaml.safe_load(read(rev, "charts/mairie360-stack/values.yaml") or "") or {})
+        umbrella = read(rev, "charts/mairie360-stack/values.yaml")
+        if umbrella is None:
+            return None  # the umbrella's values always exist: their overrides cannot be left out
+        merged = sync.deep_merge(merged, yaml.safe_load(umbrella) or {})
     except yaml.YAMLError:
         return None
     merged = sync.deep_merge(merged, values)

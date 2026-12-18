@@ -69,6 +69,8 @@ class GateTest(unittest.TestCase):
             # A chart without subcharts: no chart image to compare unless a test adds one.
             ("old", "charts/mairie360-stack/Chart.yaml"): "dependencies: []\n",
             ("new", "charts/mairie360-stack/Chart.yaml"): "dependencies: []\n",
+            ("old", "charts/mairie360-stack/values.yaml"): "{}\n",
+            ("new", "charts/mairie360-stack/values.yaml"): "{}\n",
         }
         self.calls = []
 
@@ -410,10 +412,13 @@ class GateTest(unittest.TestCase):
                       "ghcr.io/other/database)", summary)
 
     def test_an_unreadable_chart_is_not_assessed(self):
-        del self.files[("new", "charts/mairie360-stack/Chart.yaml")]
-        code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt"))])
-        self.assertEqual(code, 1)
-        self.assertIn("`charts/mairie360-stack` : chart illisible", summary)
+        for rev in ("old", "new"):
+            for path in ("charts/mairie360-stack/Chart.yaml", "charts/mairie360-stack/values.yaml"):
+                kept = self.files.pop((rev, path))
+                code, summary, _ = self.run_gate(["feat: MAIR-10 a"], [status("MAIR-10", ("REC-5", "Prêt"))])
+                self.assertEqual(code, 1, (rev, path))
+                self.assertIn("`charts/mairie360-stack` : chart illisible", summary)
+                self.files[(rev, path)] = kept
 
     def test_a_tag_moved_outside_the_mairie360_registry_is_not_assessed(self):
         # After an exception moved the image, its tags no longer describe the GitHub repository.
