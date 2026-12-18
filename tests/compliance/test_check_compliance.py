@@ -213,6 +213,40 @@ class CheckComplianceTest(unittest.TestCase):
         self.edit("subprocessors.yaml", 'purpose_fr: "envoi des e-mails', 'purpose_fr: "envoi de tous les e-mails')
         self.assertIn("global.legal.subprocessors differ", " ".join(self.run_check().errors))
 
+    # MAIR-1363: the logs Cockpit keeps follow the technical_logs decision.
+    @staticmethod
+    def collector(days, logs=True):
+        annotations = {} if days is None else {"mairie360.fr/cockpit-logs-retention-days": days}
+        return [
+            {"kind": "ConfigMap", "data": {"config.yaml": "exporters:\n  otlphttp/cockpit-logs:\n" if logs else "exporters: {}\n"}},
+            {"kind": "Deployment", "metadata": {"annotations": annotations}},
+        ]
+
+    def cockpit_errors(self, docs, period="1 year"):
+        report = check.Report(False)
+        check.check_cockpit_logs("lbl", docs, {"technical_logs": {"period": period}}, report)
+        return " ".join(report.errors)
+
+    def test_mair_1363_thirty_days_of_cockpit_logs_follow_a_one_year_decision(self):
+        self.assertEqual(self.cockpit_errors(self.collector("30")), "")
+
+    def test_mair_1363_cockpit_keeping_logs_longer_than_the_decision_fails(self):
+        self.assertIn("Cockpit keeps the logs 400 days, retention.yaml decides 1 year", self.cockpit_errors(self.collector("400")))
+        self.assertIn("Cockpit keeps the logs 30 days, retention.yaml decides 7 days", self.cockpit_errors(self.collector("30"), "7 days"))
+        self.assertEqual(self.cockpit_errors(self.collector("365")), "")
+
+    def test_mair_1363_logs_sent_without_a_declared_retention_fail(self):
+        self.assertIn("without a valid observability.cockpit.logsRetentionDays", self.cockpit_errors(self.collector(None)))
+        self.assertIn("without a valid observability.cockpit.logsRetentionDays", self.cockpit_errors(self.collector("soon")))
+
+    def test_mair_1363_no_logs_sent_nothing_to_check(self):
+        self.assertEqual(self.cockpit_errors(self.collector(None, logs=False)), "")
+
+    def test_mair_1363_the_cockpit_purpose_names_the_logs_and_the_ip_addresses(self):
+        text = open(os.path.join(REPO, "compliance", "mairie360", "subprocessors.yaml"), encoding="utf-8").read()
+        self.assertIn("technical and security logs", text)
+        self.assertIn("adresses IP", text)
+
 
 if __name__ == "__main__":
     unittest.main()

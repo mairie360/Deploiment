@@ -28,6 +28,11 @@ cockpit:
   # https://<logs-datasource-id>.logs.cockpit.fr-par.scw.cloud/otlp/v1/logs
   # Optional: "" = no logs pipeline (the token then needs "write_only_logs" too).
   logsEndpoint: ""
+  # Retention of that logs data source, in days. The data source is created by
+  # mairie360/Infra (cockpit_retention_days.logs, 30): keep both equal. Rendered
+  # on the collector, where scripts/check-compliance.py checks it against the
+  # technical_logs period of compliance/<org>/retention.yaml (MAIR-1363).
+  logsRetentionDays: 30
 
 # Secret <release>-cockpit-secret, key COCKPIT_TOKEN: a Cockpit token with the
 # "write_only_metrics", "write_only_traces" and "write_only_logs" scopes. Same model as backup-secret:

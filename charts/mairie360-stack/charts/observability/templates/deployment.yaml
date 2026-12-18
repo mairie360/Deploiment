@@ -8,6 +8,10 @@ metadata:
   annotations:
     # Before the APIs (wave 2) so their first spans have somewhere to go.
     argocd.argoproj.io/sync-wave: "1"
+    {{- if .Values.cockpit.logsEndpoint }}
+    # MAIR-1363: how long Cockpit keeps the logs this collector sends.
+    mairie360.fr/cockpit-logs-retention-days: {{ .Values.cockpit.logsRetentionDays | int | quote }}
+    {{- end }}
 spec:
   replicas: 1
   {{- if include "observability.logsCollection" . }}
