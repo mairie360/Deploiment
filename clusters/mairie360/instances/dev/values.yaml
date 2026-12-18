@@ -141,7 +141,7 @@ ingress:
 # Staging takes the same sizing (MAIR-1431); the chart defaults (256-512 MiB limits) stay for prod.
 database:
   image:
-    tag: "4.2.0-dev.27"
+    tag: "4.2.0-dev.28"
     repository: ghcr.io/mairie360/database
   secret:
     create: false
@@ -163,7 +163,7 @@ redis:
     limits: {memory: "192Mi", cpu: "500m"}
 liquibase:
   image:
-    tag: "4.2.0-dev.27"
+    tag: "4.2.0-dev.28"
     repository: ghcr.io/mairie360/liquibase-migrations
   db:
     name: "mairie_db_dev"
@@ -345,7 +345,7 @@ Fronts:
     login-front:
       enabled: true
       port: 5000
-      image: {repository: ghcr.io/mairie360/login-front, tag: "3.0.0-dev.32"}
+      image: {repository: ghcr.io/mairie360/login-front, tag: "3.0.0-dev.33"}
       # Static probe route (no page render, outside the middleware).
       probePath: /api/health
       env:
