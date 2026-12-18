@@ -314,7 +314,7 @@ BFFs:
     mairie360-bff:
       enabled: true
       port: 4009
-      image: {repository: ghcr.io/mairie360/bff-mairie360, tag: "2.0.0-dev.41"}
+      image: {repository: ghcr.io/mairie360/bff-mairie360, tag: "2.0.0-dev.40"}
       # A Rust binary: no NODE_* variable, and sized for what it uses
       # (a few tens of MiB) instead of the Node.js BFF profile above.
       runtime: rust
@@ -357,7 +357,7 @@ Fronts:
       enabled: true
       port: 5008
       host: app
-      image: {repository: ghcr.io/mairie360/mairie360-front, tag: "2.0.0-dev.40"}
+      image: {repository: ghcr.io/mairie360/mairie360-front, tag: "2.0.0-dev.42"}
       # Static probe route (no page render, outside the middleware).
       probePath: /api/health
       env:
