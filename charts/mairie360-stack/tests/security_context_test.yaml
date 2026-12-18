@@ -153,3 +153,13 @@ tests:
           path: spec.template.spec.initContainers[0].securityContext.capabilities
           value: { drop: ["ALL"], add: ["CHOWN", "DAC_READ_SEARCH"] }
       - equal: { path: "spec.template.spec.initContainers[0].securityContext.readOnlyRootFilesystem", value: true }
+
+  - it: "MAIR-1430: the Postgres StatefulSet mounts no ServiceAccount token"
+    templates: [charts/database/templates/statefulset.yaml]
+    asserts:
+      - equal: { path: "spec.template.spec.automountServiceAccountToken", value: false }
+
+  - it: "MAIR-1430: the Redis Deployment mounts no ServiceAccount token"
+    templates: [charts/redis/templates/deployment.yaml]
+    asserts:
+      - equal: { path: "spec.template.spec.automountServiceAccountToken", value: false }

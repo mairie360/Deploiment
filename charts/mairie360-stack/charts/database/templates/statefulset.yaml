@@ -23,6 +23,8 @@ spec:
         checksum/hba: {{ include (print $.Template.BasePath "/tls.yaml") . | sha256sum }}
       {{- end }}
     spec:
+      # MAIR-1430 (SEC-034): no Kubernetes API token in the data pods.
+      automountServiceAccountToken: false
       {{- with .Values.global.imagePullSecret }}
       imagePullSecrets:
         - name: {{ . }}

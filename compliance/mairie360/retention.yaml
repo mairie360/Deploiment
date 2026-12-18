@@ -30,6 +30,9 @@ tables:
   connection_logs: {period: "1 year", validated: null}
   access_logs: {period: "3 years", validated: null}
   users_audit_log: {period: "10 years", validated: null}
+  # MAIR-1427: address and device of a suspicious session; snapshot of a message deleted by an administrator.
+  session_security_alerts: {period: "1 year", validated: null}
+  messaging_moderation_log: {period: "3 years", validated: null}
 
 # Accounts archived longer than this are anonymized automatically (MAIR-289).
 archived_accounts_anonymization: {period: "1 year", validated: null}
