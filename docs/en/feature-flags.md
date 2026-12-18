@@ -46,7 +46,8 @@ instance turned on while its tag stays, a tag moved on (or an instance added wit
 name another instance also uses, a new instance of a repository no running instance ran (a disabled one does not
 count), an image override or an explicit tag removed when the chart's own image differs (or is unknown), an
 image Helm renders for prod that changes, or a workload that appears in the render, that does not move between the
-two tags the collector compared for that image (`helm template` of the prod instance at both commits: every rendering condition
+two tags the collector compared for that image (`helm template --skip-tests` of every prod instance, with its whole values stack `secrets.yaml`
+included, at both commits, so a new prod instance needs the exception: every rendering condition
 and every image field, `waitImage` or CloudNativePG's `imageName` included; a chart that cannot be
 rendered is refused), a tag moved in a
 repository outside `ghcr.io/mairie360` (its commits are not those of the GitHub repository the

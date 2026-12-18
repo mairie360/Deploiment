@@ -448,12 +448,15 @@ IMAGE_FIELDS = ("image", "imageName")
 
 
 def rendered_images(rev):
-    """{"<Kind>/<name> <path>": image} of the prod instance of mairie360 rendered by Helm at <rev>
-    (MAIR-1459), None when the chart cannot be rendered.
+    """{"<org> <Kind>/<name> <path>": image} of every prod instance rendered by Helm at <rev>
+    (MAIR-1459), None when one of them cannot be rendered.
 
     What Helm renders is what runs: every rendering condition (an `enabled`, a global switch) and
-    every image field (`image`, `waitImage`, `imageName`...) is resolved by the chart itself. A
-    container is keyed by its name, so reordering a list moves nothing.
+    every image field (`image`, `waitImage`, `imageName`...) is resolved by the chart itself, with
+    each instance's whole values stack (base, values.yaml, images.yaml, secrets.yaml: the AppSet's
+    files), so an instance that diverges from the base cannot hide an image. Helm test hooks are
+    left out, Argo CD never applies them. A container is keyed by its name, so reordering a list
+    moves nothing.
     """
     import shutil
     import tempfile
@@ -466,16 +469,20 @@ def rendered_images(rev):
         if subprocess.run(["tar", "-x", "-C", work], input=archive.stdout, capture_output=True).returncode != 0:
             return None
         chart = os.path.join(work, "charts", "mairie360-stack")
-        files = [os.path.join(work, "clusters", "_base", "prod.yaml"),
-                 os.path.join(work, "clusters", sync.ORG, "instances", "prod", "values.yaml"),
-                 os.path.join(work, "clusters", sync.ORG, "instances", "prod", "images.yaml")]
-        args = [arg for path in files if os.path.exists(path) for arg in ("-f", path)]
         if subprocess.run(["helm", "dependency", "build", chart], capture_output=True).returncode != 0:
             return None
-        render = subprocess.run(["helm", "template", "prod", chart] + args, capture_output=True, text=True)
-        if render.returncode != 0:
-            return None
-        return images_of(render.stdout)
+        found = {}
+        for directory in sorted(glob.glob(os.path.join(work, "clusters", "*", "instances", "prod"))):
+            org = directory.split(os.sep)[-3]
+            files = [os.path.join(work, "clusters", "_base", "prod.yaml")] + [
+                os.path.join(directory, name) for name in ("values.yaml", "images.yaml", "secrets.yaml")]
+            args = [arg for path in files if os.path.exists(path) for arg in ("-f", path)]
+            render = subprocess.run(["helm", "template", "prod", chart, "--skip-tests"] + args,
+                                    capture_output=True, text=True)
+            if render.returncode != 0:
+                return None
+            found.update({"{} {}".format(org, key): image for key, image in images_of(render.stdout).items()})
+        return found or None
     except (OSError, yaml.YAMLError):
         return None
     finally:

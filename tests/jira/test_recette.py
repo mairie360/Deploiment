@@ -767,7 +767,10 @@ data: {image: not-a-workload}
     def test_the_prod_instance_renders_at_head(self):
         found = recette.rendered_images("HEAD")
         self.assertIsNotNone(found)
-        self.assertIn("StatefulSet/prod-database", found)
+        self.assertIn("mairie360 StatefulSet/prod-database", found)
+        # Every prod instance with its whole values stack, without the Helm test hooks.
+        self.assertIn("client-example StatefulSet/prod-database", found)
+        self.assertNotIn("mairie360 Pod/prod-database-test", found)
         self.assertTrue(any(image and image.startswith("ghcr.io/mairie360/") for image in found.values()))
 
 

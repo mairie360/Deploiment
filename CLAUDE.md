@@ -192,8 +192,9 @@ Docs: `docs/en|fr/feature-flags.md`.
   tag moved on, or instance added with, an image name another instance uses, new instance of a
   repository no running instance ran, image override or explicit tag removed when the chart image differs (`chart_default`), image
   rendered by Helm for prod that changes or a workload that appears in the render, that does not move between the
-  two tags the collector compared for that image (`rendered_images`: `helm template` at both commits, every image field of every
-  workload), tag moved outside
+  two tags the collector compared for that image (`rendered_images`: `helm template --skip-tests` of every prod instance with its whole values
+  stack, `secrets.yaml` included, at both commits, every image field of every workload; a new prod
+  instance therefore needs the exception), tag moved outside
   `ghcr.io/mairie360` (`slot_changes`, on
   `sync.image_slots`, keyed by values path), first prod
   promotion without a previous commit, where the prod flags are still checked); only an identical or

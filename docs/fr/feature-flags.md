@@ -49,7 +49,8 @@ une des instances qui partagent un nom d'image, une nouvelle instance d'un dép�
 qu'aucune instance active ne faisait tourner (une instance désactivée ne compte pas), une surcharge
 d'image ou un tag explicite retiré quand l'image du chart diffère (ou est inconnue), une image
 que Helm rend pour la prod qui change, ou une charge de travail qui apparaît dans le rendu, qui ne passe pas
-exactement entre les deux tags que le collecteur a comparés pour cette image (`helm template` de l'instance prod aux deux commits : toutes les conditions
+exactement entre les deux tags que le collecteur a comparés pour cette image (`helm template --skip-tests` de chaque instance prod, avec tous ses fichiers de valeurs
+`secrets.yaml` compris, aux deux commits, si bien qu'une nouvelle instance prod demande l'exception : toutes les conditions
 de rendu et tous les champs d'image, `waitImage` ou `imageName` de CloudNativePG compris ; un chart
 qu'on ne peut pas rendre est refusé), un tag déplacé dans un dépôt
 hors de `ghcr.io/mairie360` (ses commits ne sont pas ceux du dépôt GitHub comparé), et la toute première promotion en prod (pas de
