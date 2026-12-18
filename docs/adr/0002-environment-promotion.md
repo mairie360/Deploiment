@@ -219,12 +219,10 @@ parameters, outside git, and did not track `database` /
 `liquibase-migrations`. It now writes back to git, for every tracked image
 including those two:
 
-- **dev**: a pull request on `main` editing
+- **dev**: a direct commit on `main` editing
   `clusters/mairie360/instances/dev/values.yaml`, titled
-  `chore(deps): update <app> images`.
-  `.github/workflows/image-updater-automerge.yaml` enables auto-merge on
-  `image-updater-*` branches that touch nothing else, so it squash-merges
-  once the required checks pass; dev auto-syncs from `main`.
+  `chore(deps): update <app> images` (the image-updater account is a bypass
+  actor of main's ruleset); dev auto-syncs from `main`.
 - **staging**: direct commits on the `staging` branch, into
   `clusters/mairie360/instances/staging/images.yaml`, a file the AppSet reads
   after `values.yaml` and that `main` never edits. They reach the cluster at

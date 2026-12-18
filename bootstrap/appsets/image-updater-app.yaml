@@ -16,11 +16,9 @@ spec:
         # gRPC mode and its --applications-api flag are gone).
         config:
           log.level: info
-          # Git write-back (MAIR-444): dev bumps arrive as PRs on main, staging
-          # bumps as commits on the staging branch. The first line is the PR
-          # title and the squash commit: a Conventional `chore` releases
-          # nothing. .github/workflows/image-updater-automerge.yaml merges the
-          # dev PRs once CI passes.
+          # Git write-back (MAIR-444): dev bumps are commits straight onto
+          # main, staging bumps commits on the staging branch. The first line
+          # is the commit subject: a Conventional `chore` releases nothing.
           git.user: argocd-image-updater
           git.email: noreply@argoproj.io
           git.commit-message-template: |
