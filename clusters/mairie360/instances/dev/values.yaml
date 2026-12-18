@@ -227,7 +227,7 @@ APIs:
       resources:
         requests: {memory: "56Mi", cpu: "10m"}
         limits: {memory: "192Mi", cpu: "500m"}
-      image: {repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.38"}
+      image: {repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.39"}
       allowFrom: ["login-front", "mairie360-bff", "mairie360-api"]
       env:
       - name: PUBLIC_URL
