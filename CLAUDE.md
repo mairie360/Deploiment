@@ -1208,14 +1208,12 @@ and maintaining a parallel Kind topology is what produced the earlier
   `tests/scripts/mair_1272_prerelease_tags_test.sh`) (the family
   `image_updater_policies` tracks, `newest-build` then moves it forward) and
   prod/client values a published semver. Since MAIR-444 the image-updater also moves `database` /
-  `liquibase`, and writes to git: dev through auto-merged `chore(deps)` PRs
-  on `main` (`.github/workflows/image-updater-automerge.yaml`: only for PRs
-  opened by the repository variable `IMAGE_UPDATER_LOGIN`, unset = no
-  auto-merge, and changing nothing but `<service>.image.tag` of a dev
-  `values.yaml`), staging through commits on the `staging` branch into
+  `liquibase`, and writes to git: dev through direct `chore(deps)` commits
+  on `main` (the image-updater account is a bypass actor of main's ruleset;
+  it only edits dev's `values.yaml`), staging through commits on the `staging` branch into
   `images.yaml`, which `Promote` merges main into (`scripts/promote-mode.sh`,
-  image tags only as well). Both use `scripts/check-image-tag-only.py`, which
-  compares the parsed YAML; tests `tests/scripts/mair_1295_*` and
+  image tags only as well). `scripts/check-image-tag-only.py` compares the
+  parsed YAML; tests `tests/scripts/mair_1295_*` and
   `mair_444_promote_mode_test.sh`. Prod has no
   image-updater (MAIR-186): its tags only move through a commit here. On GHCR
   several `<env>-<sha>` of one image can share the same `Created` date
