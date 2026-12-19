@@ -227,7 +227,7 @@ APIs:
       resources:
         requests: {memory: "56Mi", cpu: "10m"}
         limits: {memory: "192Mi", cpu: "500m"}
-      image: {repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.41"}
+      image: {repository: ghcr.io/mairie360/auth-api, tag: "1.1.0-dev.42"}
       allowFrom: ["login-front", "mairie360-bff", "mairie360-api"]
       env:
       - name: PUBLIC_URL
@@ -252,7 +252,7 @@ APIs:
       image: {repository: ghcr.io/mairie360/compliance-api, tag: "dev-b84d13b"}
     mairie360-api:
       enabled: true
-      image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.65"}
+      image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.68"}
       allowFrom: ["mairie360-bff"]
       # MAIR-642: measured peak 95Mi, p95 71Mi; CPU p95 0.018 core
       resources:
@@ -322,7 +322,7 @@ BFFs:
     mairie360-bff:
       enabled: true
       port: 4009
-      image: {repository: ghcr.io/mairie360/bff-mairie360, tag: "2.0.0-dev.43"}
+      image: {repository: ghcr.io/mairie360/bff-mairie360, tag: "2.0.0-dev.46"}
       # A Rust binary: no NODE_* variable, and sized for what it uses
       # (a few tens of MiB) instead of the Node.js BFF profile above.
       runtime: rust
@@ -374,7 +374,7 @@ Fronts:
         limits: {memory: "256Mi", cpu: "500m"}
       port: 5008
       host: app
-      image: {repository: ghcr.io/mairie360/mairie360-front, tag: "2.0.0-dev.46"}
+      image: {repository: ghcr.io/mairie360/mairie360-front, tag: "2.0.0-dev.47"}
       # Static probe route (no page render, outside the middleware).
       probePath: /api/health
       env:
