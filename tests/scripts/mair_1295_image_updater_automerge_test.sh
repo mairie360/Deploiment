@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# MAIR-1295: scripts/check-image-tag-only.py refuses any change but image tags
-# (used by promote-mode.sh for staging's images.yaml). Checked on a scratch
-# repository. The auto-merge workflow it also guarded is gone: dev's image-updater
-# now commits straight onto main.
+# MAIR-1295: the image-updater pull requests are auto-merged only when they come
+# from the image-updater account and change nothing but dev image tags. Checks
+# scripts/check-image-tag-only.py on a scratch repository and the guards of
+# .github/workflows/image-updater-automerge.yaml.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CHECK="$ROOT/scripts/check-image-tag-only.py"
+WORKFLOW="$ROOT/.github/workflows/image-updater-automerge.yaml"
 DEV='^clusters/[^/]+/instances/dev/values\.yaml$'
 VALUES=clusters/mairie360/instances/dev/values.yaml
 
@@ -52,4 +53,36 @@ expect fail "invalid YAML"                      "$(write "$VALUES" "core-api: [u
 git checkout -q main; git checkout -q -b deleted; git rm -q "$VALUES"; git commit -qm del
 expect fail "values.yaml deleted"               "$(git rev-parse HEAD)"
 
+# Workflow guards: the checker runs from main (pull_request_target on the base
+# sha), only for the image-updater account, and merges the checked commit only.
+python3 - "$WORKFLOW" <<'PY' || FAILED=1
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1]))
+on = wf.get("on", wf.get(True))
+job = wf["jobs"]["automerge"]
+steps = job["steps"]
+GUARD = (
+    "startsWith(github.head_ref, 'image-updater-')"
+    " && github.event.pull_request.head.repo.full_name == github.repository"
+    " && vars.IMAGE_UPDATER_LOGIN != ''"
+    " && github.event.pull_request.user.login == vars.IMAGE_UPDATER_LOGIN"
+)
+checks = {
+    "triggered by pull_request_target": "pull_request_target" in on,
+    # The whole condition, not its parts: an added `||` would open the merge to other PRs.
+    "branch, same repository, variable set and author all required": " ".join(job["if"].split()) == GUARD,
+    "a newer run cancels the stale one of the same PR": wf.get("concurrency") == {
+        "group": "image-updater-automerge-${{ github.event.pull_request.number }}",
+        "cancel-in-progress": True,
+    },
+    "checkout of the base sha": steps[0]["with"]["ref"] == "${{ github.event.pull_request.base.sha }}",
+    "no credentials kept": steps[0]["with"].get("persist-credentials") is False,
+    "checker before merge": any("check-image-tag-only.py" in s.get("run", "") for s in steps[:2]),
+    "merge pinned to the checked head": "--match-head-commit" in steps[2]["run"],
+}
+bad = [name for name, ok in checks.items() if not ok]
+for name, ok in checks.items():
+    print(f"  {'OK  ' if ok else 'FAIL'}  workflow: {name}")
+sys.exit(1 if bad else 0)
+PY
 exit "$FAILED"
