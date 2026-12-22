@@ -28,6 +28,13 @@ permissions:
   contents: write
   pull-requests: write
 
+# One run at a time per PR, the newest: a stale run whose head check fails would
+# otherwise turn off the auto-merge a newer run has just enabled. A cancelled
+# run skips the `failure()` cleanup.
+concurrency:
+  group: image-updater-automerge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   automerge:
     name: Enable auto-merge

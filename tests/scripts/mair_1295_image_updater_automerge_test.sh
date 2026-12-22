@@ -61,11 +61,20 @@ wf = yaml.safe_load(open(sys.argv[1]))
 on = wf.get("on", wf.get(True))
 job = wf["jobs"]["automerge"]
 steps = job["steps"]
+GUARD = (
+    "startsWith(github.head_ref, 'image-updater-')"
+    " && github.event.pull_request.head.repo.full_name == github.repository"
+    " && vars.IMAGE_UPDATER_LOGIN != ''"
+    " && github.event.pull_request.user.login == vars.IMAGE_UPDATER_LOGIN"
+)
 checks = {
     "triggered by pull_request_target": "pull_request_target" in on,
-    "author is vars.IMAGE_UPDATER_LOGIN": "github.event.pull_request.user.login == vars.IMAGE_UPDATER_LOGIN" in job["if"],
-    "no variable, no auto-merge": "vars.IMAGE_UPDATER_LOGIN != ''" in job["if"],
-    "same-repository branch only": "head.repo.full_name == github.repository" in job["if"],
+    # The whole condition, not its parts: an added `||` would open the merge to other PRs.
+    "branch, same repository, variable set and author all required": " ".join(job["if"].split()) == GUARD,
+    "a newer run cancels the stale one of the same PR": wf.get("concurrency") == {
+        "group": "image-updater-automerge-${{ github.event.pull_request.number }}",
+        "cancel-in-progress": True,
+    },
     "checkout of the base sha": steps[0]["with"]["ref"] == "${{ github.event.pull_request.base.sha }}",
     "no credentials kept": steps[0]["with"].get("persist-credentials") is False,
     "checker before merge": any("check-image-tag-only.py" in s.get("run", "") for s in steps[:2]),
