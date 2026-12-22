@@ -39,7 +39,7 @@ class FakeFronts(BaseHTTPRequestHandler):
 
     def session(self):
         cookie = self.headers.get("Cookie", "")
-        return cookie.split("accessToken=", 1)[1].split(";", 1)[0] if "accessToken=" in cookie else ""
+        return cookie.split("__Host-accessToken=", 1)[1].split(";", 1)[0] if "__Host-accessToken=" in cookie else ""
 
     def read_body(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -63,7 +63,7 @@ class FakeFronts(BaseHTTPRequestHandler):
         if path == "/api/auth/login":
             body = self.read_body()
             if body.get("email") in KNOWN and body.get("password") == PASSWORD:
-                return self._json(200, {"ok": True}, cookies=[f"accessToken=sess-{body['email']}"])
+                return self._json(200, {"ok": True}, cookies=[f"__Host-accessToken=sess-{body['email']}"])
             return self._json(401, {"code": "invalid"})
         sess = self.session()
         if path.startswith("/admin/"):
@@ -182,6 +182,23 @@ class Expected(unittest.TestCase):
             self.assertTrue(email.endswith("@example.invalid"))
         self.assertLessEqual(cfg["rate_per_second"], 5)
         self.assertEqual(cfg["elevation"]["role"], "guest")
+
+
+
+class FrontHost(unittest.TestCase):
+    def test_mair_1391_login_keeps_its_host_others_go_to_app(self):
+        cfg = {"domain": "staging.mairie360-eip.fr"}
+        self.assertEqual(access.front_host(cfg, "login"), "login.staging.mairie360-eip.fr")
+        for front in ("admin", "calendar", "project", "message", "dashboard", "settings", "elearning"):
+            self.assertEqual(access.front_host(cfg, front), "app.staging.mairie360-eip.fr")
+        # An explicit fronts map still wins.
+        self.assertEqual(access.front_host({"domain": "d", "fronts": {"admin": "x.example"}}, "admin"), "x.example")
+
+    def test_mair_1391_requests_carry_the_browser_origin_guards(self):
+        headers = access._browser_headers("https://app.staging.mairie360-eip.fr/calendar/events")
+        self.assertEqual(headers["Origin"], "https://app.staging.mairie360-eip.fr")
+        self.assertEqual(headers["Sec-Fetch-Site"], "same-origin")
+
 
 
 if __name__ == "__main__":

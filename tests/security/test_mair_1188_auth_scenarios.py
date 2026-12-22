@@ -39,7 +39,7 @@ class FakeFront(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/session/me":
             cookie = self.headers.get("Cookie", "")
-            token = cookie.split("accessToken=", 1)[1].split(";", 1)[0] if "accessToken=" in cookie else ""
+            token = cookie.split("__Host-accessToken=", 1)[1].split(";", 1)[0] if "__Host-accessToken=" in cookie else ""
             if self.server.accept_any_token and token:
                 return self._json(200, {"id": 1, "role": "Admin"})
             return self._json(401, {"code": "unauthorized"})
@@ -61,7 +61,7 @@ class FakeFront(BaseHTTPRequestHandler):
                     or srv.login_calls > srv.ip_max:
                 return self._json(429, {"code": "rate_limited"})
             if known and body.get("password") == PASSWORD:
-                return self._json(200, {"ok": True}, cookies=["refreshToken=rt-" + body["email"]])
+                return self._json(200, {"ok": True}, cookies=["__Secure-refreshToken=rt-" + body["email"]])
             # Uniform wrong-credentials answer, same for known and unknown.
             return self._json(401, {"code": "invalid_credentials", "message": "Invalid e-mail or password"})
         if self.path == "/api/auth/forgot-password":
@@ -79,7 +79,8 @@ class FakeFront(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True})
             return self._json(401, {"code": "invalid_token"})
         if self.path == "/api/auth/refresh":
-            token = body.get("refresh_token")
+            cookie = self.headers.get("Cookie", "")
+            token = cookie.split("__Secure-refreshToken=", 1)[1].split(";", 1)[0] if "__Secure-refreshToken=" in cookie else body.get("refresh_token")
             used = token in srv.used_refresh
             srv.used_refresh.add(token)
             if used and not srv.allow_replay:
@@ -108,6 +109,7 @@ def cfg_for(srv):
     cfg = json.loads(EXPECTED.read_text())
     cfg["base_url"] = f"http://127.0.0.1:{srv.server_address[1]}"
     cfg["rate_per_second"] = 1000
+    cfg["app_base_url"] = cfg["base_url"]
     return cfg
 
 

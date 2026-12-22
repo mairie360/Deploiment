@@ -28,6 +28,7 @@ import re
 import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -52,10 +53,16 @@ class _Passthrough(urllib.request.HTTPErrorProcessor):
     https_response = http_response
 
 
+def _browser_headers(url):
+    """Origin + Sec-Fetch-Site a real browser sends; the single front's proxy refuses a mutation without them."""
+    parts = urllib.parse.urlsplit(url)
+    return {"Origin": f"{parts.scheme}://{parts.netloc}", "Sec-Fetch-Site": "same-origin"}
+
+
 def http(method, url, headers=None, body=None, cookies=None, timeout=15):
     """(status, headers_dict, body_text, set_cookies), redirects not followed. status 0 on a transport error."""
     data = None
-    sent = {"User-Agent": USER_AGENT, **(headers or {})}
+    sent = {"User-Agent": USER_AGENT, **_browser_headers(url), **(headers or {})}
     if body is not None:
         data = json.dumps(body).encode()
         sent["Content-Type"] = "application/json"
@@ -74,8 +81,17 @@ def _set_cookies(headers):
     return headers.get_all("Set-Cookie", []) if hasattr(headers, "get_all") else []
 
 
+def front_host(cfg, front):
+    """Host serving a logical front. Merged platform (MAIR-1391 / MAIR-1423): `login` keeps its host, every other
+    front is the single business front `app`; `fronts` in expected.json may still name a host explicitly."""
+    hosts = cfg.get("fronts")
+    if isinstance(hosts, dict) and front in hosts:
+        return hosts[front]
+    return f"{'login' if front == 'login' else 'app'}.{cfg['domain']}"
+
+
 def front_url(cfg, front, path=""):
-    return f"https://{front}.{cfg['domain']}{path}"
+    return f"https://{front_host(cfg, front)}{path}"
 
 
 def finding(severity, source, title, detail=""):
