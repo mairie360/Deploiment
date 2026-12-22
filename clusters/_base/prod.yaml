@@ -200,6 +200,10 @@ APIs:
           value: "https://login.{{ .Values.global.domain }}"
         - name: ADMIN_PUBLIC_URL
           value: "https://admin.{{ .Values.global.domain }}"
+        # Base of the links in the notification e-mails (the single front). Unset or
+        # not an absolute URL, the API sends none of them.
+        - name: APP_PUBLIC_URL
+          value: "https://app.{{ .Values.global.domain }}"
         - name: RESEND_API_KEY
           valueFrom:
             secretKeyRef:
