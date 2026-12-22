@@ -252,7 +252,7 @@ APIs:
       image: {repository: ghcr.io/mairie360/compliance-api, tag: "dev-b84d13b"}
     mairie360-api:
       enabled: true
-      image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.73"}
+      image: {repository: ghcr.io/mairie360/mairie360-api, tag: "2.0.0-dev.74"}
       allowFrom: ["mairie360-bff"]
       # MAIR-642: measured peak 95Mi, p95 71Mi; CPU p95 0.018 core
       resources:
