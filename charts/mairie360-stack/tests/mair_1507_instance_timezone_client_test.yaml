@@ -1,0 +1,37 @@
+suite: "MAIR-1507: a client instance in another French time zone sets global.timezone only"
+# The prod env lists are shared (clusters/_base/prod.yaml) and Helm replaces lists: the zone must not need a copy.
+values:
+  - ../../../clusters/_base/prod.yaml
+  - ../../../clusters/client-example/instances/prod/values.yaml
+release:
+  name: r
+  namespace: mairie360-prod
+templates:
+  - charts/Fronts/templates/deployment.yaml
+tests:
+  - it: the single front follows the zone of the instance and keeps the variables of the base
+    set:
+      global.timezone: "Indian/Reunion"
+    documentSelector: { path: metadata.name, value: r-mairie360-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: INSTANCE_TIMEZONE, value: "Indian/Reunion" }
+          count: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ELEARNING_STORAGE_ORIGIN, value: "https://s3.fr-par.scw.cloud" }
+
+  - it: an instance that sets nothing is on French time
+    documentSelector: { path: metadata.name, value: r-mairie360-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: INSTANCE_TIMEZONE, value: "Europe/Paris" }
+
+  - it: a value that is not a zone name is refused instead of falling back to UTC
+    set:
+      global.timezone: "GMT+1"
+    asserts:
+      - failedTemplate:
+          errorPattern: "timezone.*[Dd]oes not match pattern"

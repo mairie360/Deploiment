@@ -1048,7 +1048,8 @@ clusters/<org>/instances/<env>/
 **`clusters/_base/prod.yaml` (MAIR-414)** holds the versions and settings of
 every prod instance (mairie360's and the clients'); an instance's
 `values.yaml` only sets `global.domain`, `global.emailFrom`,
-`global.elearningBucket`, and its backup bucket. Helm
+`global.elearningBucket`, its backup bucket and, outside metropolitan France,
+`global.timezone`. Helm
 replaces lists instead of merging them, so anything instance-specific inside
 an `env` list is a `global.*` value the base reads through `tpl`, never a
 copied list. The instances AppSet (ansible) passes the base first
@@ -1075,6 +1076,10 @@ and maintaining a parallel Kind topology is what produced the earlier
   trimmed mairie name, and nothing while it is empty (the fronts then hide the block instead of the
   library's sample « Saint-André »). Fill `global.legal.mairie.name` per instance to show it.
   `tests/mair_1109_commune_name_test.yaml`.
+- **`INSTANCE_TIMEZONE` of the fronts comes from `global.timezone` (MAIR-1507).** `Europe/Paris` by default, an
+  IANA name overridden per instance (`Indian/Reunion`, ...). `fronts.commonEnv` gives it to every front, so never
+  declare it in an `env` list. The fronts fall back to UTC on an unknown name without any error; the values schema
+  only refuses malformed ones. `tests/mair_1507_instance_timezone_*_test.yaml`.
 - **The fronts get `JWT_PUBLIC_KEY` (MAIR-1293).** `fronts.commonEnv` gives every front `global.jwt.publicKey`:
   the single front verifies the access cookie's EdDSA signature before trusting it (503 without a usable key) and
   reads the shell's role from the verified claims only. No front ever gets `JWT_PRIVATE_KEY`.

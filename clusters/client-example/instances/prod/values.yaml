@@ -43,6 +43,9 @@ global:
     signing:
       enabled: true
   domain: "mairie360.ville-exemple.fr"
+  # Time zone the fronts show times in (default "Europe/Paris"), only to set for
+  # a town hall in another one:
+  # timezone: "Indian/Reunion"
   # Sender of core-api's e-mails; its domain must be verified
   # in the Resend dashboard.
   emailFrom: "noreply@mairie360.ville-exemple.fr"
