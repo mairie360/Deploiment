@@ -39,7 +39,8 @@ Le provisionnement des machines est dans le dépôt
 
 1. Create `clusters/<org>/instances/<env>/values.yaml`. For a `prod`, copy
    `clusters/client-example/instances/prod/values.yaml`: everything else comes
-   from `clusters/_base/prod.yaml` (MAIR-414).
+   from `clusters/_base/prod.yaml` (MAIR-414). A town hall outside metropolitan
+   France also sets `global.timezone` (IANA name, default `Europe/Paris`).
 2. Declare the machine in the Ansible inventory and run `site.yml`. Its
    phase 4 seals the instance secrets with `scripts/seal-secrets.sh` on the
    group's Argo CD machine (the only one that reaches the instance API server)

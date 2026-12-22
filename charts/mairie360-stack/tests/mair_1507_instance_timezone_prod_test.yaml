@@ -1,0 +1,32 @@
+suite: "MAIR-1507: the fronts show the times of prod in the time zone of the instance"
+# Regression: no environment set INSTANCE_TIMEZONE, so the fronts fell back to UTC and showed every time late.
+values:
+  - ../../../clusters/_base/prod.yaml
+  - ../../../clusters/mairie360/instances/prod/values.yaml
+release:
+  name: r
+  namespace: mairie360-prod
+templates:
+  - charts/Fronts/templates/deployment.yaml
+tests:
+  - it: the single front uses French time and keeps its own variables
+    documentSelector: { path: metadata.name, value: r-mairie360-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: INSTANCE_TIMEZONE, value: "Europe/Paris" }
+          count: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ELEARNING_STORAGE_ORIGIN, value: "https://s3.fr-par.scw.cloud" }
+
+  - it: the login front uses French time and keeps its own variables
+    documentSelector: { path: metadata.name, value: r-login-front }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: INSTANCE_TIMEZONE, value: "Europe/Paris" }
+          count: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: DASHBOARD_FRONT_URL, value: "https://app.prod.mairie360-eip.fr/" }

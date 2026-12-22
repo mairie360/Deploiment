@@ -51,6 +51,10 @@
         "observability": {},
         "secrets": {},
         "templatesBucket": {},
+        "timezone": {
+          "type": "string",
+          "pattern": "^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]*)+)$"
+        },
         "trustedProxyCIDRs": {},
         "unsealedInstances": {}
       }

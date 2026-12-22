@@ -14,6 +14,12 @@ global:
   # Domaine public. Les fronts sont exposés sur https://<front>.<domain>
   domain: "mairie360-eip.fr"
 
+  # Time zone of the town hall, as an IANA name (MAIR-1507): INSTANCE_TIMEZONE of
+  # every front, which shows dates and times in it. An overseas instance sets its
+  # own ("Indian/Reunion", "America/Martinique", ...). The fronts silently fall
+  # back to UTC on an unknown name; values.schema.json refuses a malformed one.
+  timezone: "Europe/Paris"
+
   # Nom du Secret de type dockerconfigjson utilisé par TOUS les pods pour
   # tirer les images GHCR. Mettre "" si les images sont publiques.
   imagePullSecret: "ghcr-secret"

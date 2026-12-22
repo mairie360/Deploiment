@@ -40,6 +40,7 @@ Variables injectées dans TOUS les fronts :
    one-time code). It scopes the display preferences shared by the fronts and lets
    them expire the former shared session cookies. Derived here so that no front can
    miss it: the instance values must not declare it,
+ - INSTANCE_TIMEZONE (MAIR-1507), from global.timezone: same rule, never in an `env` list,
  - l'URL publique de chaque front (pour les liens inter-modules),
  - l'URL interne de chaque BFF (les fronts appellent les BFFs dans le cluster).
 */}}
@@ -49,6 +50,8 @@ Variables injectées dans TOUS les fronts :
   value: "0.0.0.0"
 - name: COOKIE_DOMAIN
   value: {{ printf ".%s" $domain | quote }}
+- name: INSTANCE_TIMEZONE
+  value: {{ .Values.global.timezone | quote }}
 {{- with .Values.commonEnv }}
 {{ toYaml . }}
 {{- end }}
