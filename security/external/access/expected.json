@@ -1,7 +1,7 @@
 {
   "_comment": "Behavioural access-control scenarios of the external attack campaigns, replayed against staging through the FRONT origins (the only surface exposed; the per-API access-matrix.yaml are the source of the expected allow/deny, but the front paths are BFF-reshaped so they are not matched 1:1). The per-API completeness of the matrices stays enforced by each API's tests/endpoints/access_matrix.rs. Accounts are the attack.* test accounts; their shared password is the plaintext of TEST_ACCOUNTS_PASSWORD, read from AUTH_TEST_PASSWORD, never written here. Rules of engagement: docs/en/external-attack-campaigns.md (5 requests per second, staging only).",
   "domain": "staging.mairie360-eip.fr",
-  "login": {"front": "login", "path": "/api/auth/login", "cookie": "accessToken"},
+  "login": {"front": "login", "path": "/api/auth/login", "cookie": "__Host-accessToken"},
   "rate_per_second": 5,
   "accounts": {
     "guest": "attack.guest@example.invalid",

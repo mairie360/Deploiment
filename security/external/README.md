@@ -4,6 +4,18 @@ What the external attack campaigns replay against the platform, one folder per f
 one entry point. Rules of engagement (target, source, accounts, rate caps, stop criteria, window):
 [`docs/en/external-attack-campaigns.md`](../../docs/en/external-attack-campaigns.md).
 
+## Merged platform (MAIR-1391 / MAIR-1423)
+
+Staging now runs the single business front on `app.staging.mairie360-eip.fr` plus `login.staging.mairie360-eip.fr`;
+the former per-front hosts (`admin.`, `calendar.`, `project.`, `message.`, `dashboard.`, `settings.`, `elearning.`)
+redirect to `app`. So the access, business and DAST scenarios resolve every logical front but `login` to `app`
+(`front_host`), Login keeps only its credential routes (`/api/auth/login`, `/login/2fa`, `/forgot-password`,
+`/reset-password`, `/api/security-alert`) while the session route (`/session/me`) and the renewal
+(`/api/auth/refresh`) belong to `app`, the session cookies are host-only (`__Host-accessToken` /
+`__Secure-refreshToken`), and every request carries the `Origin` + `Sec-Fetch-Site: same-origin` a real browser
+sends — without them the fronts' same-origin guards answer `403`. The first real run on staging confirms the
+wiring; a scenario left on a non-existent route surfaces as a finding to triage, it is not a defence.
+
 ## `campaign.py`: the single entry point
 
 `campaign.py` (standard library) chains the families in the order of the rules of engagement —
@@ -198,7 +210,7 @@ attack is manual from the source machine); only `dos.py`'s tests run in CI.
 
 ```bash
 # On the source machine, per scenario:
-BASE=https://login.staging.mairie360-eip.fr LEGIT_COOKIE="accessToken=..." ./run.sh http-burst-login report/
+BASE=https://login.staging.mairie360-eip.fr LEGIT_COOKIE="__Host-accessToken=..." ./run.sh http-burst-login report/
 # On the Argo CD machine (before, during, after):
 KUBECONFIG=/home/gh-runner/.kube/instance-staging.yaml ./snapshot.sh before report/http-burst-login
 # ... then aggregate:

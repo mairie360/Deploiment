@@ -13,7 +13,7 @@ et les scénarios supposent que l'attaquant a lu ce fichier.
 
 | | |
 | --- | --- |
-| Cible | **staging** uniquement : `*.staging.mairie360-eip.fr` (les fronts, seuls services exposés) |
+| Cible | **staging** uniquement : `login.staging.mairie360-eip.fr` et `app.staging.mairie360-eip.fr` (les deux fronts ; les anciens hôtes par front redirigent vers `app`) |
 | Jamais | la prod (`*.prod.mairie360-eip.fr`), une instance cliente, dev, les machines Argo CD, les API et consoles de Scaleway |
 | Pourquoi staging | elle fait tourner la version sur le point d'aller en prod, avec les réglages de prod (network policies, Traefik, secrets scellés), et ne contient aucune donnée d'usager réel |
 | Exception | la reconnaissance mensuelle (ci-dessous) regarde toutes les machines du groupe mairie360, prod comprise : elle ne fait que se connecter aux ports et lire des pages publiques, jamais un groupe client |

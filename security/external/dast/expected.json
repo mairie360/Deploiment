@@ -1,12 +1,12 @@
 {
   "_comment": "Active DAST of the external attack campaigns, run by hand in an announced window against the public front origins of staging (through the ingress). The workflow runs ZAP (active scan, per-role session, the CICD OpenAPI coverage hook), sqlmap, testssl.sh and the HTTP-level checks of dast.py; dast.py folds every tool's report into one gate (High fails, Medium is a finding for the register). Accounts are the attack.* test accounts; their password is the plaintext of TEST_ACCOUNTS_PASSWORD, read from AUTH_TEST_PASSWORD. Rules of engagement: docs/en/external-attack-campaigns.md (10 requests per second, 5 threads, staging only).",
   "domain": "staging.mairie360-eip.fr",
-  "login": {"front": "login", "path": "/api/auth/login", "cookie": "accessToken"},
+  "login": {"front": "login", "path": "/api/auth/login", "cookie": "__Host-accessToken"},
   "accounts": {
     "user": "attack.user@example.invalid",
     "admin": "attack.admin@example.invalid"
   },
-  "fronts": ["login", "admin", "project", "calendar", "message", "dashboard", "settings", "elearning"],
+  "fronts": ["login", "app"],
   "security_headers": {
     "strict-transport-security": {"severity": "medium", "min_max_age": 31536000},
     "content-security-policy": {"severity": "medium"},

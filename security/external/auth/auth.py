@@ -35,6 +35,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -70,11 +71,18 @@ def _context():
     return ctx
 
 
+def _browser_headers(url):
+    """Origin + Sec-Fetch-Site a real browser sends. Login's rejectUnsafeAuthRequest and the single front's session
+    routes refuse a mutation without them, so an attacker's bare request is 403 regardless of the credentials."""
+    parts = urllib.parse.urlsplit(url)
+    return {"Origin": f"{parts.scheme}://{parts.netloc}", "Sec-Fetch-Site": "same-origin"}
+
+
 def http(method, url, limiter, headers=None, body=None, cookies=None, timeout=15):
     """(status, headers, body_text, elapsed_ms, set_cookies) of one request; status 0 on a transport error."""
     limiter.wait()
     data = None
-    sent = {"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})}
+    sent = {"User-Agent": USER_AGENT, "Accept": "application/json", **_browser_headers(url), **(headers or {})}
     if body is not None:
         data = json.dumps(body).encode()
         sent["Content-Type"] = "application/json"
@@ -230,7 +238,7 @@ def account_enumeration(cfg, limiter):
 def second_factor(cfg, limiter):
     """A partial 2FA token reaches no session, a forged 2FA token is refused, attempts are limited."""
     out, obs = [], {}
-    session_url = cfg["base_url"] + cfg["endpoints"]["session"]
+    session_url = cfg["app_base_url"] + cfg["endpoints"]["session"]
     forged = forge_jwt({**admin_payload(), "twofa_pending": True}, alg="none")
     status, _, _, _, _ = http("GET", session_url, limiter, cookies={cfg["session_cookie"]: forged})
     obs["partial_token_session_status"] = status
@@ -275,7 +283,7 @@ def password_reset(cfg, limiter):
 def tokens(cfg, limiter):
     """Forged session tokens are refused; a replayed refresh token is refused and closes the session."""
     out, obs = [], {}
-    session_url = cfg["base_url"] + cfg["endpoints"]["session"]
+    session_url = cfg["app_base_url"] + cfg["endpoints"]["session"]
     forged = {"alg none": forge_jwt(admin_payload(), alg="none"),
               "tampered signature": tamper(forge_jwt(admin_payload(), alg="HS256", secret="x"))}
     for secret in cfg.get("hs256_wordlist", []):
@@ -297,7 +305,7 @@ def tokens(cfg, limiter):
     account = cfg["accounts"]["refresh"]
     status, _, body, _, jar = login(cfg, limiter, account, password)
     obs["refresh_login_status"] = status
-    refresh_token = jar.get("refreshToken")
+    refresh_token = jar.get(cfg["refresh_cookie"])
     if not refresh_token:
         try:
             refresh_token = json.loads(body).get("refresh_token")
@@ -306,9 +314,10 @@ def tokens(cfg, limiter):
     if status != 200 or not refresh_token:
         obs["refresh_replay"] = f"skipped (login {status}, no refresh token for {account})"
         return out, obs
-    refresh_url = cfg["base_url"] + cfg["endpoints"]["refresh"]
-    first, _, _, _, _ = http("POST", refresh_url, limiter, body={"refresh_token": refresh_token})
-    second, _, _, _, _ = http("POST", refresh_url, limiter, body={"refresh_token": refresh_token})
+    refresh_url = cfg["app_base_url"] + cfg["endpoints"]["refresh"]
+    refresh_cookie = {cfg["refresh_cookie"]: refresh_token}
+    first, _, _, _, _ = http("POST", refresh_url, limiter, cookies=refresh_cookie, body={"refresh_token": refresh_token})
+    second, _, _, _, _ = http("POST", refresh_url, limiter, cookies=refresh_cookie, body={"refresh_token": refresh_token})
     obs["refresh_replay"] = {"first": first, "second": second}
     if second == 200:
         out.append("a refresh token is accepted twice: refresh-token rotation does not invalidate the "
