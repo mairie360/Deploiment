@@ -101,7 +101,7 @@ until the next scripts/seal-secrets.sh.
 {{- /*
 TRUST_PROXY (MAIR-226): Express `trust proxy` = loopback + the in-cluster
 pod CIDR(s), so req.ip is the client address carried by X-Forwarded-For
-through ingress-nginx and the fronts, never one chosen from outside.
+through Traefik and the fronts, never one chosen from outside.
 Skipped when global.trustedProxyCIDRs is empty or when the instance sets
 TRUST_PROXY itself in its `env` (no duplicate env entry).
 */}}

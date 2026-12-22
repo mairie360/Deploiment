@@ -15,14 +15,12 @@ check() {
 check $? "the keycloak subchart is gone"
 
 for v in clusters/*/instances/*; do
-  for c in nginx traefik; do
-    mapfile -t files < <("$ROOT/scripts/instance-values.sh" "$v" --secrets)
-    args=()
-    for f in "${files[@]}"; do args+=(-f "$f"); done
-    out=$(helm template r ./charts/mairie360-stack "${args[@]}" --set global.ingressController="$c" 2>&1)
-    [ -n "$out" ] && ! grep -qi 'keycloak' <<<"$out" && ! grep -q 'host: auth\.' <<<"$out"
-    check $? "$v ($c): no Keycloak resource, variable, secret or auth. host"
-  done
+  mapfile -t files < <("$ROOT/scripts/instance-values.sh" "$v" --secrets)
+  args=()
+  for f in "${files[@]}"; do args+=(-f "$f"); done
+  out=$(helm template r ./charts/mairie360-stack "${args[@]}" 2>&1)
+  [ -n "$out" ] && ! grep -qi 'keycloak' <<<"$out" && ! grep -q 'host: auth\.' <<<"$out"
+  check $? "$v: no Keycloak resource, variable, secret or auth. host"
 done
 
 ! grep -rqi 'keycloak' clusters --include=secrets.yaml

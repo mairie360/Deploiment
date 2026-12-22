@@ -96,13 +96,10 @@ jobs:
             # MAIR-541: --strict turns the chart warnings into errors, with the
             # values of each instance (the default values alone prove little).
             helm lint ./charts/mairie360-stack --strict "${args[@]}"
-            for controller in nginx traefik; do
-              echo "Rendering $v (ingress controller: $controller)"
-              helm template r ./charts/mairie360-stack "${args[@]}" \
-                --set global.ingressController="$controller" \
-                | kubeconform -strict -summary -schema-location default \
-                    -schema-location "$CRDS"
-            done
+            echo "Rendering $v"
+            helm template r ./charts/mairie360-stack "${args[@]}" \
+              | kubeconform -strict -summary -schema-location default \
+                  -schema-location "$CRDS"
           done
           echo "Validating bootstrap/"
           kubeconform -strict -summary -schema-location default \

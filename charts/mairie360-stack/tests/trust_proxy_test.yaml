@@ -1,7 +1,7 @@
 suite: trusted proxies and BFF secrets (MAIR-226, MAIR-414)
 # BFF_user rate-limits authentication per client IP, taken by Express from
 # X-Forwarded-For only through the proxies listed in TRUST_PROXY. Those must
-# be the in-cluster pods (ingress-nginx, the fronts), never a public range.
+# be the in-cluster pods (Traefik, the fronts), never a public range.
 values:
   - fixtures/legacy-platform-values.yaml
 templates: [charts/BFFs/templates/deployment.yaml]

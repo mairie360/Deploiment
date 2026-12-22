@@ -46,18 +46,7 @@ tests:
           path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
           pattern: websocket-rate
 
-  - it: nginx gets the same limit as limit-rpm on the WebSocket Ingress
-    templates: [templates/websocket-ingress.yaml]
-    set:
-      global.ingressController: nginx
-    asserts:
-      - isSubset:
-          path: metadata.annotations
-          content:
-            nginx.ingress.kubernetes.io/limit-rpm: "30"
-            nginx.ingress.kubernetes.io/limit-burst-multiplier: "20"
-
-  - it: perMinute 0 turns the limit off on both controllers
+  - it: perMinute 0 turns the limit off
     templates: [templates/websocket-rate-limit.yaml, templates/websocket-ingress.yaml]
     set:
       global.ingressController: traefik

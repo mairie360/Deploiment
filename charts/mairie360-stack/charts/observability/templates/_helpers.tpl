@@ -69,10 +69,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- $db.secretName | default (printf "%s-database-secret" .Release.Name) -}}
 {{- end -}}
 
-{{/* Traefik is scraped only on a Traefik instance; ingress-nginx
-has no metrics Service here. */}}
+{{/* "true" when the collector scrapes Traefik (ingressMetrics.enabled). */}}
 {{- define "observability.ingressMetrics" -}}
-{{- if and .Values.ingressMetrics.enabled (eq (((.Values.global).ingressController) | default "nginx") "traefik") }}true{{ end -}}
+{{- if .Values.ingressMetrics.enabled }}true{{ end -}}
 {{- end -}}
 
 {{/* True when the collector reads the pods' and the host's logs (MAIR-1362):

@@ -1,0 +1,50 @@
+suite: "MAIR-1470: Traefik by default, ingress-nginx refused"
+# ingress-nginx is no longer installed on any machine (ADR 0001): an instance
+# that does not name a controller gets Traefik, and one still asking for nginx
+# fails its render instead of staying without any ingress controller.
+values:
+  - fixtures/legacy-platform-values.yaml
+release:
+  name: r
+  namespace: mairie360-dev
+tests:
+  - it: an instance without a value is served by Traefik
+    templates: [templates/ingress.yaml, templates/websocket-ingress.yaml]
+    set:
+      global.ingressController: null
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: traefik
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.entrypoints"]
+          value: websecure
+
+  - it: an instance without a value admits the traefik namespace only
+    templates:
+      - charts/Fronts/templates/network-policy.yaml
+      - templates/acme-solver-network-policy.yaml
+    set:
+      global.ingressController: null
+    asserts:
+      - equal:
+          path: spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
+          value: traefik
+
+  - it: nginx fails the render and points at the ADR
+    # The first template that evaluates it (Helm renders in reverse name order).
+    templates: [templates/websocket-ingress.yaml]
+    set:
+      global.ingressController: nginx
+    asserts:
+      - failedTemplate:
+          errorPattern: ingress-nginx is no longer supported.*0001-replace-ingress-nginx
+
+  - it: nginx fails the render of an instance without an Ingress too
+    templates: [templates/traefik-middlewares.yaml]
+    set:
+      ingress.enabled: false
+      global.ingressController: nginx
+    asserts:
+      - failedTemplate:
+          errorPattern: ingress-nginx is no longer supported

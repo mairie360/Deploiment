@@ -43,11 +43,11 @@ tests:
   - it: les fronts n'acceptent que le namespace du contrôleur d'ingress
     templates: [charts/Fronts/templates/network-policy.yaml]
     set:
-      global.ingressController: nginx
+      global.ingressController: traefik
     asserts:
       - equal:
           path: spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
-          value: ingress-nginx
+          value: traefik
 
   - it: "la base n'accepte que api, migration, backup et retention, jamais bff ni frontend (MAIR-114/MAIR-119/MAIR-236)"
     # Observability off: with it on, postgres_exporter is a fifth peer (tests/mair_626_postgres_cert_manager_test.yaml).
@@ -173,7 +173,7 @@ tests:
   - it: lets the ingress controller reach cert-manager's HTTP-01 solver pods, and nothing else
     templates: [templates/acme-solver-network-policy.yaml]
     set:
-      global.ingressController: nginx
+      global.ingressController: traefik
     asserts:
       - hasDocuments: { count: 1 }
       - equal:
@@ -181,7 +181,7 @@ tests:
           value: "true"
       - equal:
           path: spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
-          value: ingress-nginx
+          value: traefik
       - equal:
           path: spec.ingress[0].ports[0].port
           value: 8089
