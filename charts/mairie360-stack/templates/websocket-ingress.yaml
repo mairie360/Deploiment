@@ -4,12 +4,10 @@ messaging WebSocket /ws, and its SSE /stream while both coexist): the exact path
 listed for each enabled front, on the same host and TLS Secret as the fronts
 Ingress (templates/ingress.yaml), to the same front Service, but without the
 plain-HTTP settings an upgraded connection cannot go through (Traefik's
-`buffering` Middleware) and with long timeouts on nginx
+`buffering` Middleware)
 (mairie360.websocketIngressAnnotations in templates/_helpers.tpl).
 
-Both controllers must prefer this route on its paths. nginx does by itself
-(an Exact `location =` beats the `/` prefix of the same host). Traefik does
-not: a router's default priority is the length of its rule, and
+Traefik must prefer this route on its paths and does not by itself: a router's default priority is the length of its rule, and
 "Host(`h`) && PathPrefix(`/`)" is longer than "Host(`h`) && Path(`/ws`)", so
 the fronts router (with its buffering Middleware) would keep /ws. This route
 therefore gets an explicit router.priority above any rule length a fronts

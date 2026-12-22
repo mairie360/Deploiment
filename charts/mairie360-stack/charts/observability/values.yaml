@@ -286,8 +286,7 @@ certManager:
 
 # Traefik of the instance machine: requests per entrypoint and per
 # service, by status code, for the 5xx alert of mairie360/Infra. Service
-# traefik-metrics, created by bootstrap/addons/traefik. Only scraped when the
-# instance runs Traefik (global.ingressController).
+# traefik-metrics, created by bootstrap/addons/traefik.
 ingressMetrics:
   enabled: true
   target: "traefik-metrics.traefik.svc:9100"

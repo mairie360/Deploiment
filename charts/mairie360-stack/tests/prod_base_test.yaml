@@ -29,6 +29,7 @@ tests:
   # administration is a section of the single front and admin.<domain> redirects to it.
   - it: MAIR-1423 admin.<domain> answers a 301 to the single front, over the fronts certificate
     templates: [templates/redirect-ingress.yaml]
+    documentSelector: { path: kind, value: Ingress }
     asserts:
       - contains:
           path: spec.tls[0].hosts

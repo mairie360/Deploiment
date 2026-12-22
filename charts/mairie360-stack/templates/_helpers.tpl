@@ -45,14 +45,18 @@ Name of the shared application Secret (SMTP_PASSWORD, S3_*).
 {{- end }}
 
 {{/*
-Ingress controller of the instance (MAIR-260): "nginx" or "traefik", from
-global.ingressController. Anything else fails the render rather than
-producing an Ingress no controller serves.
+Ingress controller of the instance: "traefik", the only one the platform
+installs (ADR 0001, MAIR-1470). Anything else fails the render rather than
+producing an Ingress no controller serves; templates/traefik-middlewares.yaml
+evaluates it on every render.
 */}}
 {{- define "mairie360.ingressController" -}}
-{{- $c := .Values.global.ingressController | default "nginx" -}}
-{{- if not (has $c (list "nginx" "traefik")) -}}
-{{- fail (printf "global.ingressController must be \"nginx\" or \"traefik\", got %q" $c) -}}
+{{- $c := .Values.global.ingressController | default "traefik" -}}
+{{- if eq (toString $c) "nginx" -}}
+{{- fail "global.ingressController: ingress-nginx is no longer supported nor installed (docs/adr/0001-replace-ingress-nginx.md), remove the value or set \"traefik\"" -}}
+{{- end -}}
+{{- if ne (toString $c) "traefik" -}}
+{{- fail (printf "global.ingressController must be \"traefik\", got %q" (toString $c)) -}}
 {{- end -}}
 {{- $c -}}
 {{- end }}
@@ -68,7 +72,7 @@ else the namespace the platform AppSet installs the controller into.
 Same rule in charts/Fronts/templates/network-policy.yaml.
 */}}
 {{- define "mairie360.ingressNamespace" -}}
-{{- .Values.global.ingressNamespace | default (ternary "traefik" "ingress-nginx" (eq (include "mairie360.ingressController" .) "traefik")) -}}
+{{- .Values.global.ingressNamespace | default (include "mairie360.ingressController" .) -}}
 {{- end }}
 
 {{/* Name of the Traefik Middleware carrying the request body limit. */}}
@@ -88,35 +92,25 @@ Name of the Traefik rateLimit Middleware of the WebSocket Ingress
 Annotations of an Ingress of the chart, as YAML. Translates the
 controller-agnostic ingress.* values into the controller's own annotations,
 then adds ingress.annotations (which win on a key conflict).
-- both: cert-manager.io/cluster-issuer, and
+- cert-manager.io/cluster-issuer, and
   acme.cert-manager.io/http01-ingress-ingressclassname so that the HTTP-01
   solver Ingress uses this instance's class whatever the ClusterIssuer says
   (bootstrap/cluster-addons/cluster-issuers.yaml is shared by every instance);
-- nginx: forced HTTPS redirect and proxy-body-size;
-- traefik: routers on the websecure entrypoint only (the web entrypoint
+- routers on the websecure entrypoint only (the web entrypoint
   redirects to HTTPS, bootstrap/addons/traefik/values.yaml) and the body-size
   Middleware (templates/traefik-middlewares.yaml).
 */}}
 {{- define "mairie360.ingressAnnotations" -}}
-{{- $controller := include "mairie360.ingressController" . -}}
 {{- $annotations := dict -}}
 {{- with .Values.ingress.clusterIssuer }}
 {{- $_ := set $annotations "cert-manager.io/cluster-issuer" . -}}
 {{- $_ := set $annotations "acme.cert-manager.io/http01-ingress-ingressclassname" (include "mairie360.ingressClassName" $) -}}
 {{- end }}
 {{- $maxBody := int (.Values.ingress.maxBodySizeMiB | default 0) -}}
-{{- if eq $controller "traefik" }}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.entrypoints" "websecure" -}}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.tls" "true" -}}
 {{- if gt $maxBody 0 }}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.middlewares" (printf "%s-%s@kubernetescrd" .Release.Namespace (include "mairie360.ingressBodySizeMiddleware" .)) -}}
-{{- end }}
-{{- else }}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/ssl-redirect" "true" -}}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/force-ssl-redirect" "true" -}}
-{{- if gt $maxBody 0 }}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-body-size" (printf "%dm" $maxBody) -}}
-{{- end }}
 {{- end }}
 {{- $annotations = merge (deepCopy (.Values.ingress.annotations | default dict)) $annotations -}}
 {{- toYaml $annotations -}}
@@ -127,40 +121,24 @@ Annotations of the WebSocket Ingress (templates/websocket-ingress.yaml), as
 YAML. Unlike mairie360.ingressAnnotations:
 - no cert-manager annotation: the fronts Ingress owns the certificate of
   these hosts, this Ingress only reuses its TLS Secret;
-- traefik: no body-size Middleware (its `buffering` also buffers responses,
+- no body-size Middleware (its `buffering` also buffers responses,
   which an upgraded connection cannot go through), and an explicit
   router.priority: by default Traefik ranks routers by rule length, and the
   fronts router's `PathPrefix(`/`)` rule is longer than `Path(`/ws`)`. A
   DNS name is at most 253 characters, so no fronts rule reaches 1000;
-- nginx: long proxy timeouts and no buffering, no body limit (a handshake
-  has no body);
 - ingress.websocket.annotations are added last (they win), ingress.annotations
   are not.
 */}}
 {{- define "mairie360.websocketIngressAnnotations" -}}
 {{- $ws := .Values.ingress.websocket | default dict -}}
-{{- $timeout := toString (int ($ws.timeoutSeconds | default 3600)) -}}
 {{- $rate := $ws.rateLimit | default dict -}}
 {{- $perMinute := int ($rate.perMinute | default 0) -}}
 {{- $annotations := dict -}}
-{{- if eq (include "mairie360.ingressController" .) "traefik" }}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.entrypoints" "websecure" -}}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.tls" "true" -}}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.priority" "1000" -}}
 {{- if gt $perMinute 0 }}
 {{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.middlewares" (printf "%s-%s@kubernetescrd" .Release.Namespace (include "mairie360.websocketRateLimitMiddleware" .)) -}}
-{{- end }}
-{{- else }}
-{{- if gt $perMinute 0 }}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/limit-rpm" (toString $perMinute) -}}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/limit-burst-multiplier" (toString (int ($rate.burst | default 1))) -}}
-{{- end }}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/ssl-redirect" "true" -}}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/force-ssl-redirect" "true" -}}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-read-timeout" $timeout -}}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-send-timeout" $timeout -}}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-buffering" "off" -}}
-{{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-request-buffering" "off" -}}
 {{- end }}
 {{- $annotations = merge (deepCopy ($ws.annotations | default dict)) $annotations -}}
 {{- toYaml $annotations -}}
