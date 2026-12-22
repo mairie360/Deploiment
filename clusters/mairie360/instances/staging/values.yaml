@@ -274,6 +274,10 @@ APIs:
           value: "https://login.staging.mairie360-eip.fr"
         - name: ADMIN_PUBLIC_URL
           value: "https://admin.staging.mairie360-eip.fr"
+        # Base of the links in the notification e-mails (the single front). Unset or
+        # not an absolute URL, the API sends none of them.
+        - name: APP_PUBLIC_URL
+          value: "https://app.staging.mairie360-eip.fr"
         - name: RESEND_API_KEY
           valueFrom:
             secretKeyRef:

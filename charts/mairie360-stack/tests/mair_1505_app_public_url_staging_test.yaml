@@ -1,0 +1,26 @@
+suite: "MAIR-1505: mairie360-api knows the front its notification e-mails link to on staging"
+# Regression: no environment set APP_PUBLIC_URL, so the API disabled every notification e-mail at start.
+values:
+  - ../../../clusters/mairie360/instances/staging/values.yaml
+release:
+  name: r
+  namespace: mairie360-staging
+templates:
+  - charts/APIs/templates/deployment.yaml
+tests:
+  - it: the links open the single front
+    documentSelector: { path: metadata.name, value: r-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: APP_PUBLIC_URL, value: "https://app.staging.mairie360-eip.fr" }
+
+  - it: the login and administration links are unchanged
+    documentSelector: { path: metadata.name, value: r-mairie360-api }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: PUBLIC_URL, value: "https://login.staging.mairie360-eip.fr" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ADMIN_PUBLIC_URL, value: "https://admin.staging.mairie360-eip.fr" }
