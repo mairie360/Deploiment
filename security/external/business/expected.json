@@ -1,7 +1,7 @@
 {
   "_comment": "Business-logic and no-session abuse scenarios of the external attack campaigns, replayed against the staging front origins. Run by hand in an announced window (the email block triggers real Resend sends). Data-driven: a new case is a declaration. Accounts are the attack.* test accounts; their password is the plaintext of TEST_ACCOUNTS_PASSWORD, read from AUTH_TEST_PASSWORD. Rules of engagement: docs/en/external-attack-campaigns.md (5 requests per second, staging only). The per-module sequences start representative and grow by data; the public part's template is scenarios/public.json.template.",
   "domain": "staging.mairie360-eip.fr",
-  "login": {"front": "login", "path": "/api/auth/login", "cookie": "accessToken"},
+  "login": {"front": "login", "path": "/api/auth/login", "cookie": "__Host-accessToken"},
   "forgot_password": {"front": "login", "path": "/api/auth/forgot-password", "field": "email"},
   "rate_per_second": 5,
   "accounts": {

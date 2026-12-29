@@ -41,7 +41,7 @@ class FakeServer(BaseHTTPRequestHandler):
 
     def session(self):
         c = self.headers.get("Cookie", "")
-        return c.split("accessToken=", 1)[1].split(";", 1)[0] if "accessToken=" in c else ""
+        return c.split("__Host-accessToken=", 1)[1].split(";", 1)[0] if "__Host-accessToken=" in c else ""
 
     def do_GET(self):
         self.route("GET")
@@ -61,7 +61,7 @@ class FakeServer(BaseHTTPRequestHandler):
         if p == "/api/auth/login":
             b = self.body()
             if b.get("email") in KNOWN and b.get("password") == PASSWORD:
-                return self._json(200, {"ok": True}, cookies=[f"accessToken=sess-{b['email']}"])
+                return self._json(200, {"ok": True}, cookies=[f"__Host-accessToken=sess-{b['email']}"])
             return self._json(401, {"code": "invalid"})
         if p == "/api/auth/forgot-password":
             srv.forgot_calls += 1

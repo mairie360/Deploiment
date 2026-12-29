@@ -46,11 +46,11 @@ class Headers(unittest.TestCase):
 
 class Cookies(unittest.TestCase):
     def test_mair_1190_secure_session_cookie_ok(self):
-        c = ["accessToken=abc; Path=/; Secure; HttpOnly; SameSite=Lax"]
+        c = ["__Host-accessToken=abc; Path=/; Secure; HttpOnly; SameSite=Lax"]
         self.assertEqual(dast.cookie_findings("login", c, CFG), [])
 
     def test_mair_1190_missing_cookie_flags_are_high(self):
-        c = ["accessToken=abc; Path=/"]
+        c = ["__Host-accessToken=abc; Path=/"]
         f = dast.cookie_findings("login", c, CFG)
         self.assertTrue(f and all(x["severity"] == "high" for x in f))
         self.assertEqual({x["title"].split("without ")[1] for x in f}, {"Secure", "HttpOnly", "SameSite"})

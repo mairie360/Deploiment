@@ -12,7 +12,7 @@ scenarios assume the attacker has read this file.
 
 | | |
 | --- | --- |
-| Target | **staging** only: `*.staging.mairie360-eip.fr` (the fronts, the only exposed services) |
+| Target | **staging** only: `login.staging.mairie360-eip.fr` and `app.staging.mairie360-eip.fr` (the two fronts; the former per-front hosts redirect to `app`) |
 | Never | prod (`*.prod.mairie360-eip.fr`), a client instance, dev, the Argo CD machines, Scaleway's own APIs and consoles |
 | Why staging | it runs the release about to reach prod, with the prod settings (network policies, Traefik, sealed secrets), and holds no real user data |
 | Exception | the monthly reconnaissance (below) looks at every machine of the mairie360 group, prod included: it only connects to ports and reads public pages, never a client group |

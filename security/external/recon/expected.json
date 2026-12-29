@@ -47,6 +47,9 @@
     "tcp/22": "public SSH on every machine: close it once WireGuard is the only way in (ansible wireguard_close_public_ssh)"
   },
   "subdomains": [
+    "app.dev.mairie360-eip.fr",
+    "app.prod.mairie360-eip.fr",
+    "app.staging.mairie360-eip.fr",
     "admin.dev.mairie360-eip.fr",
     "admin.prod.mairie360-eip.fr",
     "admin.staging.mairie360-eip.fr",
@@ -77,6 +80,7 @@
     "settings.staging.mairie360-eip.fr"
   ],
   "banner_urls": [
+    "https://app.staging.mairie360-eip.fr/",
     "https://login.dev.mairie360-eip.fr/",
     "https://login.staging.mairie360-eip.fr/",
     "https://login.prod.mairie360-eip.fr/",
