@@ -65,10 +65,9 @@ themselves, so the ingress e2e test runs the machines' versions and values.
 Every machine runs Traefik (`traefik-appset.yaml`, `addons/traefik`), chosen
 by the Argo CD cluster label `mairie360.fr/ingress=traefik` (ansible var
 `ingress_controller`). ingress-nginx, retired upstream, was removed once prod
-had switched (MAIR-1465): a machine with any other label gets no ingress
-controller, so set `ingress_controller: traefik` on every new host until it
-becomes the default. The instance values must say the same
-(`global.ingressController`). History: `docs/adr/0001-replace-ingress-nginx.md`.
+had switched (MAIR-1465), and Traefik is the default of ansible and of the
+chart, which refuse anything else (MAIR-1470): a machine with another label
+gets no ingress controller. History: `docs/adr/0001-replace-ingress-nginx.md`.
 
 ## Why the instances ApplicationSet is not here
 

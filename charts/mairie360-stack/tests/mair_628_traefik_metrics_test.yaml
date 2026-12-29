@@ -18,14 +18,6 @@ tests:
           path: data["config.yaml"]
           pattern: 'receivers: \[otlp, kubeletstats, prometheus/cluster, prometheus/database, prometheus/cert-manager, prometheus/ingress\]'
 
-  - it: does not scrape on an ingress-nginx instance (no metrics Service there)
-    set:
-      global.ingressController: nginx
-    asserts:
-      - notMatchRegex:
-          path: data["config.yaml"]
-          pattern: prometheus/ingress
-
   - it: can be turned off
     set:
       observability.ingressMetrics.enabled: false

@@ -86,8 +86,7 @@ they and the fixture go away once the old services leave the chart.
 
 After an environment's cut-over, `ingress.redirects` maps each retired host label to the host of the
 front replacing it (`{ project: app, calendar: app, … }`). `https://<from>.<domain>/<anything>`
-answers a 301 to `https://<to>.<domain>/`: a Traefik `redirectRegex` Middleware, or
-`nginx.ingress.kubernetes.io/permanent-redirect`. The retired hosts stay on the fronts certificate.
+answers a 301 to `https://<to>.<domain>/` (a Traefik `redirectRegex` Middleware). The retired hosts stay on the fronts certificate.
 A host still served by an enabled front, or a target no enabled front serves, fails the render.
 
 ## Checks

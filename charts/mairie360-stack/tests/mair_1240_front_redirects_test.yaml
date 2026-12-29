@@ -54,20 +54,6 @@ tests:
       - notExists:
           path: metadata.annotations["cert-manager.io/cluster-issuer"]
 
-  - it: nginx answers with permanent-redirect, HTTPS forced
-    templates: [templates/redirect-ingress.yaml]
-    set:
-      global.ingressController: nginx
-    asserts:
-      - hasDocuments: { count: 1 }
-      - isKind: { of: Ingress }
-      - equal:
-          path: metadata.annotations["nginx.ingress.kubernetes.io/permanent-redirect"]
-          value: "https://app.dev.mairie360-eip.fr/"
-      - equal:
-          path: metadata.annotations["nginx.ingress.kubernetes.io/force-ssl-redirect"]
-          value: "true"
-
   - it: the retired hosts stay on the fronts certificate
     templates: [templates/ingress.yaml]
     asserts:

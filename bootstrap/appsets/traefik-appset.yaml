@@ -1,15 +1,11 @@
 # Traefik: the ingress controller replacing ingress-nginx (MAIR-260,
-# docs/adr/0001-replace-ingress-nginx.md), one per INSTANCE machine that has
-# been switched to it.
+# docs/adr/0001-replace-ingress-nginx.md), one per INSTANCE machine.
 #
-# Only one controller per machine: both publish a LoadBalancer Service on
-# 80/443, and k3s ServiceLB cannot bind the same host port twice. The
-# machine's controller is chosen by the Argo CD cluster label
+# Only one controller per machine: k3s ServiceLB cannot bind the same host
+# port (80/443) twice. The machine's controller is the Argo CD cluster label
 # `mairie360.fr/ingress` (ansible var `ingress_controller`, role
-# k8s_instance_link): this AppSet takes `traefik`; since MAIR-1465 (every
-# machine on Traefik, ingress-nginx-appset.yaml removed) any other label gets
-# no controller. The instance values must say the same
-# (`global.ingressController`).
+# k8s_instance_link, `traefik` by default and the only value accepted): any
+# other label gets no controller.
 #
 # Version and values live in the wrapper chart bootstrap/addons/traefik, read
 # at the machine's own revision (MAIR-346).
@@ -39,9 +35,8 @@ spec:
   template:
     metadata:
       name: 'traefik-{{ .name }}'
-      # Removing the machine from this AppSet (label flipped back to nginx)
-      # deletes Traefik's resources too, which frees ports 80/443 for
-      # ingress-nginx. Without it Argo CD would only delete the Application.
+      # Removing the machine from this AppSet (label removed)
+      # deletes Traefik's resources too, which frees ports 80/443. Without it Argo CD would only delete the Application.
       finalizers:
         - resources-finalizer.argocd.argoproj.io
     spec:

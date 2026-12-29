@@ -53,10 +53,6 @@ global:
       -----END PUBLIC KEY-----
     signing:
       enabled: true
-  # MAIR-612: this machine runs Traefik (ADR 0001), like dev and staging. Must
-  # match ansible's `ingress_controller` for the host; the other prod
-  # instances keep the base's nginx until their machine switches.
-  ingressController: "traefik"
   # Every instance is sealed in secrets.yaml (auth-api and mairie360-api
   # included, re-sealed for the cut-over, MAIR-1423): no optional password left.
   unsealedInstances: []

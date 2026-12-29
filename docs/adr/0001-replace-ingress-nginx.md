@@ -1,7 +1,8 @@
 # ADR 0001: Replace ingress-nginx
 
 - Status: **accepted** (MAIR-260). Proposed in MAIR-228; Traefik is
-  implemented and each instance switches with the procedure below.
+  implemented, every instance has switched (MAIR-1465) and it is the only
+  controller left (MAIR-1470); the sections below describe the migration.
 - Date: 2026-09-25
 - Tickets: MAIR-228 (proposal), MAIR-260 (implementation), epic MAIR-216
 
@@ -147,8 +148,9 @@ For `<env>` (group `mairie360`; same for a client group):
      outside, and `kubectl -n traefik logs deploy/traefik` shows your real
      public IP, not `1.2.3.4`;
    - a request body above 50 MiB gets `413`.
-5. **Rollback** (any step): set `ingress_controller: nginx` (or remove it),
-   re-run the `--tags labels` command, and revert the values commit
+5. **Rollback** (any step, while the migration ran: impossible since MAIR-1465
+   and MAIR-1470, ingress-nginx is gone from this repo): set
+   `ingress_controller: nginx` (or remove it), re-run the `--tags labels` command, and revert the values commit
    (`global.ingressController: "nginx"`). Argo CD deletes Traefik and
    reinstalls ingress-nginx 4.15.1; certificates are Secrets and survive
    both ways.
@@ -167,8 +169,10 @@ without `mairie360.fr/ingress=traefik`):
    AppSet by hand once its file is gone; it selects no machine anymore, so nothing
    else is removed. Its wrapper chart `bootstrap/addons/ingress-nginx`
    (MAIR-346) goes in the same PR: no Application reads it anymore.
-2. Make `traefik` the default of `global.ingressController` and of ansible
-   `ingress_controller`, drop the `nginx` branches of
-   `templates/_helpers.tpl`, and switch the ClusterIssuers' default solver
-   class to `traefik`.
+2. **Done (MAIR-1470).** `traefik` is the default of `global.ingressController`
+   and of ansible `ingress_controller`; the chart fails the render of an
+   instance that asks for `nginx`, ansible refuses the value, and the `nginx`
+   branches of the templates (with `ingress.websocket.timeoutSeconds`, which
+   only nginx read) are gone. The ClusterIssuers' default solver class was
+   switched to `traefik` by MAIR-795.
 3. Start the Gateway API ticket.

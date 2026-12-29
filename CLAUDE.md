@@ -32,7 +32,7 @@ echo "56ab3091e6fa52a7c92ee951def9bed957f295d9ce98483aed404e748d7b3a94  /tmp/hu.
 mkdir -p "$(helm env HELM_PLUGINS)/unittest" && tar -xzf /tmp/hu.tgz -C "$(helm env HELM_PLUGINS)/unittest"
 helm unittest ./charts/mairie360-stack
 
-# Render + schema-validate every instance with both ingress controllers,
+# Render + schema-validate every instance,
 # plus bootstrap/ (this is what CI does). CRD schemas (Traefik Middleware,
 # Argo CD AppSets, CiliumNetworkPolicy) come from the datreeio CRDs-catalog.
 # CI also runs `helm lint --strict` with each instance's values (MAIR-541) and
@@ -40,11 +40,12 @@ helm unittest ./charts/mairie360-stack
 # closes the list of top-level and `global` keys: add a new top-level or global
 # key there, or helm refuses the values.
 CRDS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
-for v in clusters/*/instances/*; do for c in nginx traefik; do
-  helm template r ./charts/mairie360-stack -f "$v/values.yaml" --set global.ingressController=$c \
+for v in clusters/*/instances/*; do
+  mapfile -t files < <(./scripts/instance-values.sh "$v"); args=(); for f in "${files[@]}"; do args+=(-f "$f"); done
+  helm template r ./charts/mairie360-stack "${args[@]}" \
     | kubeconform -strict -summary -schema-location default -schema-location "$CRDS" \
-    || echo "KO: $v ($c)"
-done; done
+    || echo "KO: $v"
+done
 kubeconform -strict -schema-location default -schema-location "$CRDS" bootstrap/appsets bootstrap/cluster-addons
 # Bootstrap wrapper charts (MAIR-346), as CI renders them
 # (scripts/addon-deps.sh adds the upstream repos to a throwaway Helm config first)
@@ -110,7 +111,7 @@ Machine provisioning is **not** done from this repo — see `mairie360/ansible`.
 `scripts/bootstrap-node.sh` remains for preparing an isolated machine by hand.
 
 CI (`.github/workflows/cicd.yaml`, on push to `main`/`develop` and all PRs):
-`helm lint` → render **and `kubeconform`** every instance (nginx and traefik)
+`helm lint` → render **and `kubeconform`** every instance
 and `bootstrap/` → render the `bootstrap/addons/` wrapper charts and check
 that every instance AppSet reads its machine's revision
 (`scripts/check-bootstrap-revisions.sh`, MAIR-346) →
@@ -336,11 +337,11 @@ needs no public ingress, no cert-manager, no database.
 
 **The `mairie360.fr/ingress` label (MAIR-260)** picks the ingress controller
 of a machine: `traefik` → Traefik; absent or anything else → no controller
-since MAIR-1465.
+since MAIR-1465; ansible only accepts `traefik`, its default (MAIR-1470).
 Only one can own 80/443 (ServiceLB). Ansible writes it from the host var
 `ingress_controller` (`k8s_instance_link`, `site.yml --tags labels`). The
-Traefik AppSet carries the Argo CD resources finalizer. The instance values must agree:
-`global.ingressController`.
+Traefik AppSet carries the Argo CD resources finalizer. The chart's
+`global.ingressController` defaults to `traefik` and fails the render on anything else.
 
 ### HTTPS chain
 
@@ -393,9 +394,9 @@ IP instead would need k3s `node-external-ip` (ansible, `k8s_node`), not
 replaced by Traefik on every machine, prod included (MAIR-1423); decision in
 `docs/adr/0001-replace-ingress-nginx.md` (MAIR-260). `ingress-nginx-appset.yaml`
 and `bootstrap/addons/ingress-nginx` were removed: a machine whose cluster
-label is not `traefik` now gets **no** ingress controller. Until ADR 0001's
-step 2 makes `traefik` the default (ansible `ingress_controller` still
-defaults to `nginx`), set `ingress_controller: traefik` on every new host.
+label is not `traefik` now gets **no** ingress controller. `traefik` is the default
+of the chart, of `clusters/_base/prod.yaml` and of ansible `ingress_controller`, and the `nginx`
+branches of the templates are gone (MAIR-1470, `tests/mair_1470_traefik_only_test.yaml`).
 
 ### The umbrella chart: `charts/mairie360-stack` (v0.6.x)
 
@@ -416,9 +417,8 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   `emptyDir` (`/tmp` everywhere, plus `/app/.next/cache` for fronts). A new
   image with another user, or an app that writes elsewhere, needs these
   values changed; `tests/security_context_test.yaml` pins them.
-- **Client IP (MAIR-226).** ingress-nginx runs with
-  `use-forwarded-headers: "false"` and Traefik with `forwardedHeaders`
-  trusting no IP: nothing sits in front of them, so they overwrite
+- **Client IP (MAIR-226).** Traefik runs with `forwardedHeaders`
+  trusting no IP: nothing sits in front of it, so it overwrites
   `X-Forwarded-For` with the TCP peer instead of trusting the client's
   header. Every BFF gets `TRUST_PROXY=loopback, <global.trustedProxyCIDRs>`
   (default `10.42.0.0/16`, the k3s pod CIDR = ansible `k3s_cluster_cidr`),
@@ -516,7 +516,7 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
 
   - `ingress.redirects` (retired host label → host of the front replacing
     it): a 301 to that front's root (`templates/redirect-ingress.yaml`,
-    Traefik `redirectRegex` Middleware or nginx `permanent-redirect`), the
+    Traefik `redirectRegex` Middleware), the
     retired hosts staying on the fronts certificate.
   - **Retiring a service the chart declares by default** in
     `global.apis.instances` / `global.bffs.instances` is
@@ -542,14 +542,11 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
 - `templates/ingress.yaml` creates **one Ingress for all enabled fronts**:
   host = `<frontName minus "-front">.<global.domain>`, or
   `<Fronts.instances.<n>.host>.<global.domain>` when set. **Everything
-  controller-specific derives from `global.ingressController`** (`nginx` |
-  `traefik`, MAIR-260) through `templates/_helpers.tpl`: `ingressClassName`
+  Traefik-specific is generated by the chart** (MAIR-260, MAIR-1470) through `templates/_helpers.tpl`: `ingressClassName`
   (unless `ingress.className`), the controller namespace the NetworkPolicies
   admit (unless `global.ingressNamespace`), the HTTPS redirect and the body
-  limit `ingress.maxBodySizeMiB` (nginx annotations, or Traefik
-  `router.entrypoints: websecure` + a `buffering` Middleware from
-  `templates/traefik-middlewares.yaml`, rendered only for traefik since the
-  CRD does not exist on an nginx machine). `ingress.annotations` are added
+  limit `ingress.maxBodySizeMiB` (`router.entrypoints: websecure` + a `buffering` Middleware from
+  `templates/traefik-middlewares.yaml`). `ingress.annotations` are added
   last and win. Instance values never carry controller annotations anymore.
   APIs/BFFs are never exposed.
 - `templates/websocket-ingress.yaml` is the **WebSocket Ingress**
@@ -564,14 +561,13 @@ Umbrella `type: application` chart with 9 local subcharts (`file://` deps):
   limit stays on every other path) and carries `router.priority: "1000"`:
   Traefik's default priority is the rule length, and the fronts router's
   `PathPrefix(`/`)` rule is longer than `Path(`/ws`)`, so without it the
-  fronts router keeps `/ws`. On nginx it gets `proxy-read/send-timeout`
-  (`ingress.websocket.timeoutSeconds`, 3600) and no proxy buffering.
+  fronts router keeps `/ws`.
   `ingress.annotations` are not copied onto it, only
   `ingress.websocket.annotations`. `ingress.websocket.rateLimit` (30 handshakes a
   minute per client address, burst 20; `perMinute: 0` turns it off) limits the
   handshakes, each of which costs the front an upstream connection: a Traefik
   `rateLimit` Middleware (`templates/websocket-rate-limit.yaml`, the only Middleware
-  of this route) or nginx `limit-rpm` (`tests/mair_1306_ws_ingress_limits_test.yaml`). Nothing else is needed: the WebSocket uses
+  of this route, `tests/mair_1306_ws_ingress_limits_test.yaml`). Nothing else is needed: the WebSocket uses
   the HTTP ports of ingress → front → BFF → API, so no NetworkPolicy changes,
   and no session affinity (Message_API fans signals out through Redis to
   every replica, the front and the BFF relay one connection each). The e2e

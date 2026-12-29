@@ -24,19 +24,17 @@ global:
   # tirer les images GHCR. Mettre "" si les images sont publiques.
   imagePullSecret: "ghcr-secret"
 
-  # Ingress controller running on this instance's machine (MAIR-260):
-  # "nginx" (ingress-nginx, retired upstream) or "traefik". It drives the
-  # IngressClass of the chart's Ingresses, their controller-specific
-  # annotations/Middlewares and, unless ingressNamespace is set, the
-  # namespace the NetworkPolicies admit. It MUST match the controller the
-  # platform AppSets install on that machine, chosen by the Argo CD cluster
-  # label `mairie360.fr/ingress` (ansible `ingress_controller`): see
-  # docs/adr/0001-replace-ingress-nginx.md for the switch procedure.
-  ingressController: "nginx"
+  # Ingress controller running on this instance's machine: "traefik", the only
+  # one the platform AppSets install (MAIR-1470; any other value fails the
+  # render). It drives the IngressClass of the chart's Ingresses and, unless
+  # ingressNamespace is set, the namespace the NetworkPolicies admit. The
+  # machine's Argo CD cluster label `mairie360.fr/ingress` (ansible
+  # `ingress_controller`) must say the same, or it gets no controller.
+  ingressController: "traefik"
 
   # Namespace of the ingress controller: the only namespace allowed to reach
-  # the fronts and the ACME solver pods (NetworkPolicy). "" = derived from
-  # ingressController ("ingress-nginx" or "traefik").
+  # the fronts and the ACME solver pods (NetworkPolicy). "" = "traefik",
+  # where bootstrap/addons/traefik installs it.
   ingressNamespace: ""
 
   # Addresses of the in-cluster reverse proxies (the ingress controller and the
@@ -396,26 +394,23 @@ secrets:
 # -----------------------------------------------------------------------------
 ingress:
   enabled: true
-  # IngressClass. "" = global.ingressController ("nginx" or "traefik"), which
-  # is what the platform AppSets install; only set it for a custom class.
+  # IngressClass. "" = global.ingressController ("traefik"), which is
+  # what the platform AppSets install; only set it for a custom class.
   className: ""
   # cert-manager ClusterIssuer. Start with letsencrypt-staging to validate
   # the chain, then switch to letsencrypt-prod.
   clusterIssuer: "letsencrypt-prod"
   # TLS Secret name. Default: <release>-fronts-tls.
   tlsSecretName: ""
-  # Maximum request body size, in MiB, translated per controller:
-  #   nginx   -> nginx.ingress.kubernetes.io/proxy-body-size: "<n>m"
-  #   traefik -> a `buffering` Middleware (maxRequestBodyBytes), attached
-  #              with traefik.ingress.kubernetes.io/router.middlewares
+  # Maximum request body size, in MiB: a Traefik `buffering` Middleware
+  # (maxRequestBodyBytes), attached with
+  # traefik.ingress.kubernetes.io/router.middlewares.
   # Requests above it get 413. 0 = no limit set by the chart.
   maxBodySizeMiB: 50
-  # HTTP -> HTTPS redirect: nginx gets ssl-redirect/force-ssl-redirect on the
-  # Ingress; with traefik the redirect is done by the controller itself (web
-  # entrypoint, bootstrap/addons/traefik/values.yaml) and the fronts' routers only
-  # listen on websecure, so it cannot be turned off per instance.
-  # Extra annotations, added as-is whatever the controller (they win over
-  # the generated ones).
+  # HTTP -> HTTPS redirect: done by Traefik itself (web entrypoint,
+  # bootstrap/addons/traefik/values.yaml); the fronts' routers only listen on
+  # websecure, so it cannot be turned off per instance.
+  # Extra annotations, added as-is (they win over the generated ones).
   annotations: {}
   # Retired front hosts: host label -> host label of the front replacing it,
   # e.g. { project: app }. https://<from>.<domain>/<anything> answers a 301 to
@@ -426,14 +421,11 @@ ingress:
   # WebSocket and streaming routes (templates/websocket-ingress.yaml). A second Ingress,
   # <release>-websocket, routes these exact paths of a front's host to the
   # same front Service, without what the fronts Ingress adds for plain HTTP:
-  #   traefik -> no `buffering` Middleware (it buffers responses too, which
-  #              an upgraded connection cannot go through), router.priority
-  #              1000 so that it wins over the fronts router's longer
-  #              PathPrefix(`/`) rule; the body limit stays on every other
-  #              path. Traefik proxies the Upgrade and
-  #              keeps an upgraded connection open with no idle timeout.
-  #   nginx   -> proxy-read/send-timeout = timeoutSeconds, proxy buffering
-  #              off; ingress-nginx forwards Upgrade/Connection by itself.
+  # no `buffering` Middleware (it buffers responses too, which an upgraded
+  # connection cannot go through), and router.priority 1000 so that it wins
+  # over the fronts router's longer PathPrefix(`/`) rule; the body limit
+  # stays on every other path. Traefik proxies the Upgrade and keeps an
+  # upgraded connection open with no idle timeout.
   # Same host and TLS Secret as the fronts Ingress, no cert-manager
   # annotation (the fronts Ingress owns the certificate). A front listed here
   # but not enabled gets no route.
@@ -449,13 +441,8 @@ ingress:
     # this list together with the SSE.
     paths:
       message-front: ["/ws", "/stream"]
-    # nginx only: maximum time without traffic in one direction, in seconds.
-    # The APIs and BFFs ping every 15 s and the BFF ends an SSE stream after
-    # 5 min, so this only cuts a dead peer.
-    timeoutSeconds: 3600
     # Handshakes per minute and per client address on these routes, and the
-    # burst allowed above it (Traefik rateLimit Middleware, nginx limit-rpm +
-    # limit-burst-multiplier). A browser opens one socket per tab and
+    # burst allowed above it (Traefik rateLimit Middleware). A browser opens one socket per tab and
     # reconnects with a backoff; 0 turns the limit off.
     rateLimit:
       perMinute: 30

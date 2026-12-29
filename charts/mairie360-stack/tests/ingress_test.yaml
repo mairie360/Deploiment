@@ -1,49 +1,9 @@
-suite: ingress controllers (MAIR-260)
-# The fronts Ingress, the Traefik Middleware and the NetworkPolicies follow
-# global.ingressController, so that one value switches an instance between
-# ingress-nginx and Traefik (and back).
+suite: ingress controller (MAIR-260, MAIR-1470)
+# Traefik is the only ingress controller the platform installs: it is what the
+# chart renders for by default, and any other value fails the render.
 values:
   - ../../../clusters/mairie360/instances/dev/values.yaml
 tests:
-  # --- nginx (every instance today) -----------------------------------------
-  - it: nginx keeps the ingress-nginx class and annotations of the instances
-    templates: [templates/ingress.yaml]
-    set:
-      global.ingressController: nginx
-    asserts:
-      - equal:
-          path: spec.ingressClassName
-          value: nginx
-      - isSubset:
-          path: metadata.annotations
-          content:
-            cert-manager.io/cluster-issuer: letsencrypt-prod
-            acme.cert-manager.io/http01-ingress-ingressclassname: nginx
-            nginx.ingress.kubernetes.io/proxy-body-size: 50m
-            nginx.ingress.kubernetes.io/ssl-redirect: "true"
-            nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
-      - notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-
-  - it: nginx renders no Traefik Middleware (its CRD does not exist there)
-    templates: [templates/traefik-middlewares.yaml]
-    set:
-      global.ingressController: nginx
-    asserts:
-      - hasDocuments:
-          count: 0
-
-  - it: nginx admits the ingress-nginx namespace to the fronts and ACME solvers
-    templates:
-      - charts/Fronts/templates/network-policy.yaml
-      - templates/acme-solver-network-policy.yaml
-    set:
-      global.ingressController: nginx
-    asserts:
-      - equal:
-          path: spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
-          value: ingress-nginx
-
   # --- traefik ----------------------------------------------------------------
   - it: traefik switches the class, the HTTP-01 solver class and the annotations
     templates: [templates/ingress.yaml]
@@ -113,13 +73,13 @@ tests:
     templates: [templates/ingress.yaml]
     set:
       ingress.annotations:
-        nginx.ingress.kubernetes.io/proxy-body-size: 200m
+        traefik.ingress.kubernetes.io/router.middlewares: mairie360-dev-other@kubernetescrd
         example.com/extra: "yes"
     asserts:
       - isSubset:
           path: metadata.annotations
           content:
-            nginx.ingress.kubernetes.io/proxy-body-size: 200m
+            traefik.ingress.kubernetes.io/router.middlewares: mairie360-dev-other@kubernetescrd
             example.com/extra: "yes"
 
   - it: an explicit ingressNamespace and className still win
@@ -145,18 +105,17 @@ tests:
         template: templates/acme-solver-network-policy.yaml
 
   - it: an unknown controller fails the render
-    # websocket-rate-limit.yaml is the first template to evaluate it (Helm
-    # renders templates in reverse name order; websocket-ingress.yaml was
-    # the first one before the WebSocket rate limit came).
-    templates: [templates/websocket-rate-limit.yaml]
+    # websocket-ingress.yaml is the first template to evaluate it (Helm
+    # renders templates in reverse name order).
+    templates: [templates/websocket-ingress.yaml]
     set:
       global.ingressController: haproxy
     asserts:
       - failedTemplate:
-          errorPattern: 'global.ingressController must be "nginx" or "traefik"'
+          errorPattern: 'global.ingressController must be "traefik", got "haproxy"'
 
   # --- MAIR-814: Keycloak is gone, no auth.<domain> Ingress nor policy ------
-  - it: no Keycloak Ingress or NetworkPolicy is rendered for either controller
+  - it: no Keycloak Ingress or NetworkPolicy is rendered
     templates: [templates/ingress.yaml]
     set:
       global.ingressController: traefik

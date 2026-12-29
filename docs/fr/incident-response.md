@@ -30,7 +30,7 @@ Signaux à regarder, dans l'ordre le plus rapide à lire :
   bien plus sollicitée que d'habitude. Sur la machine Argo CD (la seule qui atteint l'API de
   l'instance) :
   `kubectl --context <ctx> -n mairie360-<env> logs -l app.kubernetes.io/component=frontend --since=10m | tail`
-  et les logs du contrôleur d'ingress dans son namespace (`traefik` ou `ingress-nginx`).
+  et les logs du contrôleur d'ingress dans son namespace (`traefik`).
 - **Échecs de connexion** : une rafale de 401/429 sur `login.<domaine>` ou beaucoup de comptes de
   forme `attack` ; le limiteur de BFF_user qui répond 429 (par compte et par IP). La campagne
   d'authentification (`security/external/auth/`) ressemble à un pic bénin — vérifier que ce n'est pas

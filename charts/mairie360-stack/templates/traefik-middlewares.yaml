@@ -1,8 +1,6 @@
 {{- /*
-Traefik counterpart of nginx.ingress.kubernetes.io/proxy-body-size (MAIR-260):
-the `buffering` Middleware answers 413 above maxRequestBodyBytes. Only
-rendered on a Traefik instance: the Middleware CRD does not exist on a
-machine that still runs ingress-nginx. Referenced by the fronts Ingress
+Request body limit (MAIR-260): the `buffering` Middleware answers 413 above
+maxRequestBodyBytes. Referenced by the fronts Ingress
 through traefik.ingress.kubernetes.io/router.middlewares
 (<namespace>-<name>@kubernetescrd), same namespace, so no cross-namespace
 reference is needed.
@@ -12,7 +10,9 @@ paths of ingress.websocket (the messaging /ws and its SSE /stream on
 message-front) are routed by their own Ingress without this Middleware
 (templates/websocket-ingress.yaml). Every other path stays behind it.
 */ -}}
-{{- if and .Values.ingress.enabled (eq (include "mairie360.ingressController" .) "traefik") (gt (int (.Values.ingress.maxBodySizeMiB | default 0)) 0) }}
+{{- /* Every render refuses a controller the platform does not install, ingress.enabled or not. */ -}}
+{{- $_ := include "mairie360.ingressController" . -}}
+{{- if and .Values.ingress.enabled (gt (int (.Values.ingress.maxBodySizeMiB | default 0)) 0) }}
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:

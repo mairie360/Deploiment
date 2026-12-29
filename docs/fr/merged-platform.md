@@ -92,8 +92,7 @@ bascule) ; eux et la fixture partent quand les anciens services quittent le char
 
 Après la bascule d'un environnement, `ingress.redirects` associe chaque ancien hôte à l'hôte du front
 qui le remplace (`{ project: app, calendar: app, … }`). `https://<from>.<domaine>/<n'importe quoi>`
-répond par une 301 vers `https://<to>.<domaine>/` : un Middleware Traefik `redirectRegex`, ou
-`nginx.ingress.kubernetes.io/permanent-redirect`. Les anciens hôtes restent sur le certificat des
+répond par une 301 vers `https://<to>.<domaine>/` (un Middleware Traefik `redirectRegex`). Les anciens hôtes restent sur le certificat des
 fronts. Un hôte encore servi par un front activé, ou une cible qu'aucun front activé ne sert, fait
 échouer le rendu.
 

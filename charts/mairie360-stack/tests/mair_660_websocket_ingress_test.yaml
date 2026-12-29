@@ -2,7 +2,7 @@ suite: "MAIR-660: WebSocket Ingress of the fronts"
 # The messaging WebSocket (wss://message.<domain>/ws) goes through the
 # ingress on the front's host. It gets its own Ingress, without Traefik's
 # `buffering` Middleware (it buffers responses, an upgraded connection cannot
-# go through it) and with long timeouts on nginx, while the body limit stays
+# go through it), while the body limit stays
 # on every other path of the fronts Ingress.
 values:
   - fixtures/legacy-platform-values.yaml
@@ -124,45 +124,6 @@ tests:
           path: metadata.annotations["cert-manager.io/cluster-issuer"]
       - notExists:
           path: metadata.annotations["acme.cert-manager.io/http01-ingress-ingressclassname"]
-
-  # --- nginx (still supported by the chart) -----------------------------------
-  - it: nginx gets long timeouts, no buffering and the HTTPS redirect, no body limit
-    templates: [templates/websocket-ingress.yaml]
-    set:
-      Fronts.instances.mairie360-front.enabled: false
-      global.ingressController: nginx
-    asserts:
-      - equal:
-          path: spec.ingressClassName
-          value: nginx
-      - isSubset:
-          path: metadata.annotations
-          content:
-            nginx.ingress.kubernetes.io/ssl-redirect: "true"
-            nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
-            nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-            nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-            nginx.ingress.kubernetes.io/proxy-buffering: "off"
-            nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
-      - notExists:
-          path: metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"]
-      - notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.entrypoints"]
-      - notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.priority"]
-
-  - it: nginx follows ingress.websocket.timeoutSeconds
-    templates: [templates/websocket-ingress.yaml]
-    set:
-      Fronts.instances.mairie360-front.enabled: false
-      global.ingressController: nginx
-      ingress.websocket.timeoutSeconds: 900
-    asserts:
-      - isSubset:
-          path: metadata.annotations
-          content:
-            nginx.ingress.kubernetes.io/proxy-read-timeout: "900"
-            nginx.ingress.kubernetes.io/proxy-send-timeout: "900"
 
   # --- what must not change -----------------------------------------------------
   - it: ingress.annotations stay off the WebSocket route, ingress.websocket.annotations win
@@ -286,15 +247,7 @@ tests:
     templates: [templates/websocket-ingress.yaml]
     set:
       Fronts.instances.mairie360-front.enabled: false
-      ingress.websocket.timeoutSecond: 10
+      ingress.websocket.rateLimits: 10
     asserts:
       - failedTemplate:
-          errorPattern: "[Aa]dditional propert(y|ies) '?timeoutSecond'? (is )?not allowed"
-
-  - it: the schema refuses a zero timeout
-    templates: [templates/websocket-ingress.yaml]
-    set:
-      Fronts.instances.mairie360-front.enabled: false
-      ingress.websocket.timeoutSeconds: 0
-    asserts:
-      - failedTemplate: {}
+          errorPattern: "[Aa]dditional propert(y|ies) '?rateLimits'? (is )?not allowed"

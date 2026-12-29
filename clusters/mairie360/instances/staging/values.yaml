@@ -67,11 +67,10 @@ global:
       # Cut over to the merged platform: the authentication API alone signs.
       instances: ["auth-api"]
   imagePullSecret: "ghcr-secret"
-  # Ingress controller of this machine: "nginx" or "traefik" (MAIR-260).
-  # Must match the Argo CD cluster label mairie360.fr/ingress set by ansible
-  # (`ingress_controller`); switch procedure in
-  # docs/adr/0001-replace-ingress-nginx.md. The IngressClass, annotations
-  # and NetworkPolicy namespace follow from it.
+  # Ingress controller of this machine: Traefik, the only one the platform
+  # installs (docs/adr/0001-replace-ingress-nginx.md). Must match the Argo CD
+  # cluster label mairie360.fr/ingress set by ansible (`ingress_controller`).
+  # The IngressClass and the NetworkPolicy namespace follow from it.
   ingressController: "traefik"
   networkPolicy:
     enabled: true

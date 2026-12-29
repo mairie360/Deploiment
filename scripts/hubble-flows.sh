@@ -26,15 +26,8 @@ LAST="${3:-20}"
 NS="mairie360-${ENV}"
 PORT="${HUBBLE_PORT:-4245}"
 C="app.kubernetes.io/component"
-# Namespace of the ingress controller (MAIR-260): Traefik's once the machine
-# has switched, ingress-nginx's before. INGRESS_NS=... overrides it.
-if [ -z "${INGRESS_NS:-}" ]; then
-  if kubectl --context "$CTX" get namespace traefik >/dev/null 2>&1; then
-    INGRESS_NS=traefik
-  else
-    INGRESS_NS=ingress-nginx
-  fi
-fi
+# Namespace of the ingress controller, Traefik. INGRESS_NS=... overrides it.
+INGRESS_NS="${INGRESS_NS:-traefik}"
 
 command -v hubble >/dev/null 2>&1 \
   || { echo "hubble CLI not found: https://github.com/cilium/hubble/releases" >&2; exit 2; }

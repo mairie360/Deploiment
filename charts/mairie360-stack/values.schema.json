@@ -84,10 +84,6 @@
                 }
               }
             },
-            "timeoutSeconds": {
-              "type": "integer",
-              "minimum": 1
-            },
             "rateLimit": {
               "type": "object",
               "additionalProperties": false,

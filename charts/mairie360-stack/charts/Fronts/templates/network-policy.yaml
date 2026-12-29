@@ -1,6 +1,6 @@
 {{- if (($.Values.global).networkPolicy).enabled }}
 {{- /* Same rule as mairie360.ingressNamespace in the parent chart. */}}
-{{- $ingressNamespace := .Values.global.ingressNamespace | default (ternary "traefik" "ingress-nginx" (eq (.Values.global.ingressController | default "nginx") "traefik")) }}
+{{- $ingressNamespace := .Values.global.ingressNamespace | default "traefik" }}
 # The fronts only accept traffic from the ingress controller: the ONLY way
 # into the namespace from outside.
 apiVersion: networking.k8s.io/v1

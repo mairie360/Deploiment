@@ -29,7 +29,7 @@ Signals to look at, in the order they are quickest to read:
 - **Ingress / front logs**: a flood of requests from one address, a spike of 4xx/5xx, a path hit far
   more than usual. On the Argo CD machine (the only one reaching the instance API server):
   `kubectl --context <ctx> -n mairie360-<env> logs -l app.kubernetes.io/component=frontend --since=10m | tail`
-  and the ingress controller's logs in its namespace (`traefik` or `ingress-nginx`).
+  and the ingress controller's logs in its namespace (`traefik`).
 - **Login failures**: a burst of 401/429 on `login.<domain>` or many `attack`-shaped accounts; the
   BFF_user rate limiter answering 429 (per account and per IP). The authentication campaign
   (`security/external/auth/`) is what a benign spike looks like — check it is not a scheduled run.
